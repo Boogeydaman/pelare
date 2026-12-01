@@ -44,6 +44,7 @@ export function ContentList({ content }: { content: Content }) {
               {it.aim ? `Sikta på ${it.aim}` : ''}{it.aim && it.last ? ' · ' : ''}{it.last ? `senast ${it.last.replace(/^[^·]*· /, '')}` : ''}
             </span>
           )}
+          {it.load && <span className="block text-[12px] leading-snug text-ink2">Ny startvikt: {it.load}</span>}
         </span></>,
         <span className="num text-[15px] text-ink2">{it.sets} × {it.reps[0]}{it.reps[1] !== it.reps[0] ? `–${it.reps[1]}` : ''}{it.unit === 'sek' ? ' s' : ''}</span>,
         <ExerciseHow module="gym" id={it.id} name={it.name} compact />,

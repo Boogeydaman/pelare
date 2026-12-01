@@ -328,3 +328,48 @@ describe('Vila mellan set', () => {
     for (const e of Object.values(EX)) if (e.group !== 'Höftrehab') expect(restFor(e, e.reps)[1], e.id).toBeGreaterThanOrEqual(60);
   });
 });
+
+describe('Dynamisk progression vid nytt repintervall', () => {
+  const withRange = (l: SessionLog, range: [number, number], rir?: number): SessionLog =>
+    ({ ...l, data: l.data?.kind === 'strength' ? { ...l.data, exercises: l.data.exercises.map((e) => ({ ...e, range, ...(rir !== undefined ? { rir } : {}) })) } : l.data });
+
+  it('samma intervall: vanlig dubbelprogression', () => {
+    const t = target(EX.squat, [withRange(log(72, [['squat', 80, [10, 10, 10]]]), [6, 10])], [6, 10]);
+    expect(t.kg).toBe(82.5);
+    expect(t.load).toBeUndefined();
+  });
+
+  it('nytt intervall: vikt från beräknat max med RIR, avrundat nedåt', async () => {
+    const { estMax, kgFor } = await import('./planner');
+    const last = withRange(log(72, [['squat', 80, [8, 8, 7]]]), [6, 10], 2);
+    const max = estMax((last.data as { exercises: ExerciseResult[] }).exercises[0]);
+    expect(Math.round(max)).toBe(107); // 80 × (1 + (8 + 2)/30)
+    const t = target(EX.squat, [last], [4, 4]);
+    expect(t.kg).toBe(Math.floor(kgFor(max, 4, 2) / 2.5) * 2.5); // 89,1 → 87,5
+    expect(t.kg).toBe(87.5);
+    expect(t.load).toMatch(/beräknat max/);
+    // and down to a higher range: lighter
+    expect(target(EX.squat, [withRange(log(72, [['squat', 100, [4, 4, 4]]]), [3, 5], 2)], [10, 12]).kg).toBe(85); // 120 / 1,4 = 85,7
+  });
+
+  it('procent från programmet går före RIR-regeln, och träningsmax är 90 %', () => {
+    const last = withRange(log(72, [['squat', 80, [8, 8, 7]]]), [6, 10], 2);
+    expect(target(EX.squat, [last], [4, 4], { pct: { of: 0.8, base: '1rm' } }).kg).toBe(85); // 0,8 × 106,7 = 85,3
+    const tm = target(EX.squat, [last], [4, 4], { pct: { of: 0.8, base: 'tm' } });
+    expect(tm.kg).toBe(75); // 0,8 × 96 = 76,8 → 75
+    expect(tm.load).toMatch(/träningsmax/);
+  });
+
+  it('övningsspecifikt: knäböjens max påverkar inte bänkpressen', () => {
+    const logs = [withRange(log(72, [['squat', 140, [5, 5, 5]], ['bench', 60, [10, 10, 9]]]), [8, 10], 2)];
+    const b = target(EX.bench, logs, [4, 4]);
+    expect(b.kg).toBeLessThan(80);
+    expect(b.load).toMatch(/beräknat max 8\d/);
+  });
+
+  it('gamla loggar utan intervall: räknas om när det som gjordes ligger långt utanför', () => {
+    const t = target(EX.squat, [log(72, [['squat', 80, [8, 8, 7]]])], [4, 4]);
+    expect(t.load).toBeDefined();
+    expect(t.kg).toBeGreaterThan(82.5);
+  });
+});

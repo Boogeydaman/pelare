@@ -81,6 +81,7 @@ export interface StrengthItem {
   aim?: string; // what to aim for today, e.g. "62,5 kg × 6–8"
   plateau?: string; // a tip when the exercise has stalled
   warmup?: { kg: number; reps: number }[]; // ramp-up sets before the first working set
+  load?: string; // how the weight was set when the rep range or load target changed, e.g. "80 % av beräknat max (101 kg)"
 }
 export interface RunSegment { label: string; seconds: number; effort: 'gå' | 'lugnt' | 'hårt' | 'vila' }
 /** One interval in a follow-along workout: work for `seconds` (split per side when sides = 2), then rest. */
@@ -110,7 +111,8 @@ export interface PlannedSession {
 // ---------- Logs ----------
 
 export interface SetResult { kg: number; reps: number }
-export interface ExerciseResult { id: string; name: string; sets: SetResult[]; feel?: Feel; unit?: 'sek' }
+/** range: the planned rep range that session (to see when the range changes); rir: reps in reserve on the last set, if known. */
+export interface ExerciseResult { id: string; name: string; sets: SetResult[]; feel?: Feel; unit?: 'sek'; range?: [number, number]; rir?: number }
 
 export type LogData =
   | { kind: 'strength'; exercises: ExerciseResult[] }

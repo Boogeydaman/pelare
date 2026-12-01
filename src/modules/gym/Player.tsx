@@ -40,7 +40,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const [phase, setPhase] = useState<'work' | 'rest' | 'feel'>(saved?.phase ?? 'work');
   const [kg, setKg] = useState(saved?.kg ?? items[0]?.kg ?? 20);
   const [reps, setReps] = useState(saved?.reps ?? items[0]?.target ?? items[0]?.reps[0] ?? 8);
-  const [results, setResults] = useState<ExerciseResult[]>(saved?.results ?? items.map((i) => ({ id: i.id, name: i.name, sets: [], unit: i.unit === 'sek' ? 'sek' : undefined })));
+  const [results, setResults] = useState<ExerciseResult[]>(saved?.results ?? items.map((i) => ({ id: i.id, name: i.name, sets: [], unit: i.unit === 'sek' ? 'sek' : undefined, range: i.reps })));
 
   // Save after every change so a locked phone or reload does not lose the session.
   useEffect(() => {
@@ -55,7 +55,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     const next = { ...swaps, [ex]: id };
     setSwaps(next);
     const n = swapItem(items[ex], id, ctx?.logs ?? []);
-    if (n) { setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]); setResults((r) => r.map((x, i) => (i === ex ? { id: n.id, name: n.name, sets: [], unit: n.unit === 'sek' ? 'sek' : undefined } : x))); }
+    if (n) { setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]); setResults((r) => r.map((x, i) => (i === ex ? { id: n.id, name: n.name, sets: [], unit: n.unit === 'sek' ? 'sek' : undefined, range: n.reps } : x))); }
     setSwapOpen(false);
   };
   const rest = useCountdown(useCallback(() => { vibrate([200, 100, 200]); beep(3, 1046, 160); setPhase('work'); }, []));
@@ -192,6 +192,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
         <div className="num mt-2 grid grid-cols-2 gap-3 rounded-2xl px-4 py-3 text-[14px]" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
           <div><div style={{ color: ON_DIM }}>Förra gången</div><div className="font-semibold">{it.last?.replace(/^[^·]*· /, '') ?? '–'}</div></div>
           <div><div style={{ color: ON_DIM }}>Sikta på i dag</div><div className="font-semibold">{it.aim ?? '–'}</div></div>
+          {it.load && <div className="col-span-2 text-[12px] leading-snug" style={{ color: ON_DIM }}>Ny startvikt: {it.load}</div>}
         </div>
       )}
       {it.plateau && (

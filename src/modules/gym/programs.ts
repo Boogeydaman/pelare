@@ -10,6 +10,9 @@ export interface Slot {
   note?: string; // technique, e.g. drop set
   unit?: 'reps' | 'sek';
   rest?: number;
+  /** Load as a share of max: of the estimated 1RM, or of a training max (90 % of it). Overrides the RIR rule. */
+  pct?: { of: number; base: '1rm' | 'tm' };
+  rir?: number; // reps in reserve the slot aims for (default 2)
 }
 
 export interface SessionTemplate { type: string; title: string; slots: Slot[] }
@@ -100,7 +103,7 @@ export const PROGRAMS: GymProgram[] = [
     source: 'Jeff Nippard, push/pull/ben-veckan ur Powerbuilding 2.0 (YouTube, transkript från användaren, nivå D). Sittande bencurl: Maeo m.fl. [31]. Regelbas [1][4][5].',
     sessions: [
       { type: 'ppl_legs1', title: 'Ben 1: framsida lår', slots: [
-        s('squat', 3, 'Cirka 80 % av max. Första setet med 4–5 reps kvar, sista med 2–3.', [4, 4]),
+        { ...s('squat', 3, 'Första setet med 4–5 reps kvar, sista med 2–3.', [4, 4]), pct: { of: 0.8, base: '1rm' } },
         s('rdl', 3, 'Lätt första veckan – rumänska marklyft ger mycket träningsvärk. Höften rakt bakåt, vikten rakt ner.', [10, 10]),
         s('sl_leg_press', 3, 'Per ben. Här ska det gå nära failure – 1–2 reps kvar.', [15, 15]),
         s('leg_ext', 3, 'Sänk på 3–4 sekunder. Sätet lite längre bak så att rectus femoris jobbar mer.', [10, 12]),
@@ -110,7 +113,7 @@ export const PROGRAMS: GymProgram[] = [
         { ex: 'pelvic_plank', sets: 2, reps: [30, 30], unit: 'sek', note: '30 sekunder per set.' },
       ] },
       { type: 'ppl_push1', title: 'Press 1: bröst', slots: [
-        s('bench', 3, 'Cirka 72,5 % av max. Kort paus på bröstet.', [8, 8]),
+        { ...s('bench', 3, 'Kort paus på bröstet.', [8, 8]), pct: { of: 0.725, base: '1rm' } },
         s('machine_ohp', 3, 'Ingen maskin: arnoldpress med hantlar.', [12, 12]),
         s('dips', 3, 'Djup sträckning för bröstet i botten. Inga dipsräcken: armhävningar med händerna på upphöjningar.', [12, 15]),
         s('skullcrusher', 2, 'Sänk på 3 sekunder och lås inte ut i toppen – konstant spänning.', [8, 10]),
@@ -125,7 +128,7 @@ export const PROGRAMS: GymProgram[] = [
         s('incline_curl', 3, 'Strikt: armbågen bakåt och stilla, vrid lillfingret uppåt.', [10, 12]),
       ] },
       { type: 'ppl_legs2', title: 'Ben 2: säte och baksida', slots: [
-        s('deadlift', 3, '80–85 % av max, 2–4 reps kvar. Stången rakt upp över mitten av foten, nära benen.', [3, 3]),
+        { ...s('deadlift', 3, '2–4 reps kvar. Stången rakt upp över mitten av foten, nära benen.', [3, 3]), pct: { of: 0.825, base: '1rm' } },
         s('hack_squat', 3, 'Låt knäna gå fram över tårna. 2–3 reps kvar. Ingen maskin: goblet squat.', [10, 12]),
         s('sl_hip_thrust', 2, 'Per ben. Tippa bäckenet i toppen, hakan nedåt.', [10, 10]),
         s('nordic', 2, 'Superset med ryggresningar.', [4, 8]),
@@ -134,7 +137,7 @@ export const PROGRAMS: GymProgram[] = [
         { ex: 'lsit', sets: 2, reps: [15, 30], unit: 'sek', note: 'Med en viktskiva på låren när 30 sekunder går lätt.' },
       ] },
       { type: 'ppl_push2', title: 'Press 2: axlar', slots: [
-        s('ohp', 4, 'Cirka 80 % av max. Spänn ryggen och knip sätet – inga energiläckor.', [4, 4]),
+        { ...s('ohp', 4, 'Spänn ryggen och knip sätet – inga energiläckor.', [4, 4]), pct: { of: 0.8, base: '1rm' } },
         s('cg_bench', 3, 'Greppet en handbredd smalare än vanligt, armbågarna närmare kroppen. 2–3 reps kvar.', [10, 10]),
         s('cable_crossover', 3, 'Från lågt till högt för övre bröstet. Sista setet: till failure, halvera vikten, failure igen.', [10, 12]),
         s('oh_triceps', 3, 'Armbågen stilla, djup sträckning i botten, kläm i toppen.', [10, 12]),

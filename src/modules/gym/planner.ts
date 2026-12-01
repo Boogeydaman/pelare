@@ -98,11 +98,37 @@ export function currentVariant(base: Exercise, logs: SessionLog[]): Exercise {
 const failed = (r: ExerciseResult, lo: number) => r.feel === 3 || r.sets.some((s) => s.reps < lo);
 const round = (v: number, step: number) => Math.max(step, Math.round(v / step) * step);
 
-export interface Target { ex: Exercise; kg: number | null; reps: number; note?: string; progressed?: boolean; plateau?: string }
+export interface Target { ex: Exercise; kg: number | null; reps: number; note?: string; progressed?: boolean; plateau?: string; load?: string }
 
 /** Estimated one-rep max (Epley). */
 export const e1rm = (kg: number, reps: number) => (reps <= 1 ? kg : kg * (1 + reps / 30));
 const bestE1rm = (r: ExerciseResult) => Math.max(0, ...r.sets.map((s) => e1rm(s.kg, s.reps)));
+
+// ---------------------------------------------------------------- Changing rep range or load target
+
+/** Reps in reserve from how the last set felt: easy = 4+ left, moderate = 1–3, hard = none. */
+const RIR_OF_FEEL: Record<number, number> = { 1: 4, 2: 2, 3: 0 };
+/** Estimated 1RM from one session of one exercise, counting the reps that were left in reserve. */
+export function estMax(r: ExerciseResult): number {
+  const rir = r.rir ?? (r.feel ? RIR_OF_FEEL[r.feel] : 2);
+  return Math.max(0, ...r.sets.filter((s) => s.kg > 0).map((s) => e1rm(s.kg, Math.min(15, s.reps + rir))));
+}
+/** The weight you can lift `reps` times with `rir` left in reserve (inverse Epley), not rounded. */
+export const kgFor = (max: number, reps: number, rir: number) => max / (1 + (reps + rir) / 30);
+const floorTo = (kg: number, step: number) => Math.floor(kg / step + 1e-9) * step;
+/**
+ * Did the rep range change since last time? With the planned range in the log: the middle moved 3 reps or
+ * more, or the ranges don't overlap. Older logs without it: what was done lies well outside the new range.
+ */
+export function rangeChanged(last: ExerciseResult, lo: number, hi: number): boolean {
+  if (last.range) {
+    const [a, b] = last.range;
+    return Math.abs((a + b) / 2 - (lo + hi) / 2) >= 3 || b < lo || a > hi;
+  }
+  const avg = last.sets.reduce((x, s) => x + s.reps, 0) / Math.max(1, last.sets.length);
+  return avg > hi + 2 || avg < lo - 2;
+}
+const kgTxt = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
 /**
  * Plateau: the last three sessions with no progress in estimated max. Tips follow common practice for
@@ -118,7 +144,7 @@ export function plateauTip(hist: Done[], ex: Exercise): string | undefined {
 }
 
 /** Double progression for loaded exercises; ladder steps for bodyweight. */
-export function target(base: Exercise, logs: SessionLog[], range?: [number, number]): Target {
+export function target(base: Exercise, logs: SessionLog[], range?: [number, number], load?: { pct?: { of: number; base: '1rm' | 'tm' }; rir?: number }): Target {
   const ex = currentVariant(base, logs);
   const [lo, hi] = range ?? ex.reps;
   const hist = history(logs, ex.id);
@@ -140,6 +166,25 @@ export function target(base: Exercise, logs: SessionLog[], range?: [number, numb
   const last = hist[0].result;
   const plateau = plateauTip(hist, ex);
   const kg = Math.max(...last.sets.map((s) => s.kg));
+
+  // A new rep range or load target (new programme, other session): start from this exercise's estimated
+  // max instead of just adding a step – a percentage from the programme first, otherwise the weight that
+  // leaves about 2 reps in reserve at the new target. Rounded down. The usual progression continues after.
+  if (kg > 0 && ex.step > 0 && ex.id === hist[0].result.id && rangeChanged(last, lo, hi)) {
+    const max = estMax(last);
+    if (max > 0) {
+      if (load?.pct) {
+        const baseKg = load.pct.base === 'tm' ? max * 0.9 : max;
+        const w = Math.max(ex.step, floorTo(baseKg * load.pct.of, ex.step));
+        const of = `${Math.round(load.pct.of * 100)} % av ${load.pct.base === 'tm' ? `träningsmax (90 % av beräknat max, ${kgTxt(baseKg)} kg)` : `beräknat max (${kgTxt(max)} kg)`}`;
+        return { ex, kg: w, reps: lo, load: of, note: `Nytt repintervall: ${of}, från ${kgTxt(kg)} kg × ${last.sets.map((s) => s.reps).join(', ')} förra gången.`, plateau };
+      }
+      const rir = load?.rir ?? 2;
+      const w = Math.max(ex.step, floorTo(kgFor(max, lo, rir), ex.step));
+      const txt = `cirka ${rir}–${rir + 1} reps kvar vid ${lo} reps, från beräknat max ${kgTxt(max)} kg`;
+      return { ex, kg: w, reps: lo, load: txt, note: `Nytt repintervall: ${txt}.`, plateau };
+    }
+  }
   const minReps = Math.min(...last.sets.map((s) => s.reps));
   const allTop = last.sets.every((s) => s.reps >= hi) && last.feel !== 3;
 
@@ -231,7 +276,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     const base = resolve(slot.ex, eq);
     if (!base) continue;
     if (base.id !== slot.ex) swapped.push(base.name);
-    const t = target(base, ctx.logs, slot.reps);
+    const t = target(base, ctx.logs, slot.reps, { pct: slot.ex === base.id ? slot.pct : undefined, rir: slot.rir });
     if (t.progressed && progress.length < 1) progress.push(`${t.ex.name}: ${t.note?.replace(/\.$/, '')}.`);
     items.push(toItem(t, slot, history(ctx.logs, t.ex.id)[0]));
   }
@@ -324,6 +369,7 @@ function toItem(t: Target, slot: Slot, last?: Done): StrengthItem {
     last: lastText(last),
     aim: last ? (t.kg ? `${fmtKg(t.kg)} kg × ${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''}` : `${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''} ${(slot.unit ?? t.ex.unit) === 'sek' ? 's' : 'reps'}`) : undefined,
     plateau: t.plateau,
+    load: t.load,
   };
 }
 
