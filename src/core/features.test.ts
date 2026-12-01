@@ -370,3 +370,29 @@ describe('Efter dagens pass och intervaller', () => {
     expect(s.lines.join(' ')).toMatch(/snabbare i de hårda delarna/);
   });
 });
+
+describe('Dashboard', () => {
+  it('statistik, frekvens och vikttrend', async () => {
+    const { periodStats, frequency, weightTrend, muscleWeek } = await import('../screens/Dashboard');
+    const gym = (id: string, day: number): SessionLog => ({ id, module: 'gym', type: 'fb_a', title: 'Helkropp', startedAt: new Date(2026, 10, day, 18).toISOString(), minutes: 50,
+      data: { kind: 'strength', exercises: [{ id: 'squat', name: 'Knäböj', sets: [{ kg: 80, reps: 5 }, { kg: 80, reps: 5 }, { kg: 80, reps: 5 }] }, { id: 'bench', name: 'Bänk', sets: [{ kg: 60, reps: 8 }] }] } });
+    const logs = [gym('a', 22), gym('b', 20), gym('c', 10)];
+    const w = (v: number, day: number) => ({ id: `w${day}`, module: 'gym' as const, testId: 'bodyweight', value: v, unit: 'kg', date: new Date(2026, 10, day).toISOString() });
+    const tests = [w(82, 1), w(81.2, 15), w(80.5, 21)];
+    const s = periodStats(logs, tests, new Date(2026, 10, 16), NOW);
+    expect(s).toMatchObject({ sessions: 2, days: 2, exercises: 4, weighIns: 1 });
+    expect(s.muscles).toContain('quads');
+    const f = frequency(logs, NOW);
+    expect(f.count).toBe(3);
+    expect(f.since).toBe(0);
+    const t = weightTrend(tests)!;
+    expect(t.current).toBe(80.5);
+    expect(t.change).toBe(-1.5);
+    expect(t.sincePrev).toBe(-0.7);
+    const mw = muscleWeek({ ...ctx(logs) });
+    const quads = mw.find((r) => r.muscle === 'quads')!;
+    expect(quads.sets).toBeGreaterThan(0);
+    expect(quads.exercises).toBe(1);
+    expect(quads.exTarget).toBeGreaterThanOrEqual(1);
+  });
+});

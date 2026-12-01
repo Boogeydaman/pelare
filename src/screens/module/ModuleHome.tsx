@@ -10,6 +10,7 @@ import type { TrainingModule } from '../../modules/types';
 import { ContentList, Meta } from '../../shared/layout/content';
 import { Empty, Row, Section, Stat } from '../../shared/layout/page';
 import { Primary, Segmented, Sheet, color } from '../../shared/ui/kit';
+import { MonthCalendar } from '../../shared/ui/Calendar';
 
 export function ModuleHome({ m }: { m: TrainingModule }) {
   const ctx = useCtx();
@@ -54,6 +55,29 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
         </div>
       )}
       {diary && m.Diary ? <m.Diary.Component /> : <>
+      {/* Calendar: the training at a glance */}
+      <section className="mt-8">
+        <MonthCalendar logs={ctx!.logs.filter((l) => l.module === m.id)} now={ctx!.now} kind={m.id} />
+      </section>
+
+      {/* Program */}
+      <Section title="Ditt program" to={`/${m.slug}/program`} linkLabel="Ändra">
+        <Link to={`/${m.slug}/program`} className="block border-t border-rule py-4">
+          <div className="flex items-baseline justify-between gap-4">
+            <span className="font-serif text-[26px] leading-tight">{program.program.name}</span>
+            <span className="num shrink-0 text-[14px] text-ink2">{program.label}</span>
+          </div>
+          <div className="mt-3 flex gap-2">
+            {program.thisWeek.map((s, i) => (
+              <div key={i} className="min-w-0 flex-1">
+                <div className="h-1 rounded-full" style={{ background: s.done ? color(m.id) : 'rgb(var(--rule))' }} />
+                <div className={`mt-1.5 truncate text-[12px] ${s.done ? 'text-ink' : 'text-ink2'}`}>{s.title}</div>
+              </div>
+            ))}
+          </div>
+        </Link>
+      </Section>
+
       {/* Next session */}
       <section className="mt-8 rounded-[28px] p-6" style={{ background: color(m.id, 0.1) }}>
         <div className="text-[13px] font-medium" style={{ color: color(m.id) }}>Nästa pass</div>
@@ -65,24 +89,6 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
           <button onClick={() => setPeek(next)} className="min-h-[48px] px-2 text-[15px] font-medium">Visa passet</button>
         </div>
       </section>
-
-      {/* Program */}
-      <Section title="Program" to={`/${m.slug}/program`} linkLabel="Ändra">
-        <Link to={`/${m.slug}/program`} className="block border-t border-rule py-4">
-          <div className="flex items-baseline justify-between gap-4">
-            <span className="font-serif text-[26px] leading-tight">{program.program.name}</span>
-            <span className="num shrink-0 text-[14px] text-ink2">{program.label}</span>
-          </div>
-          <div className="mt-3 flex gap-2">
-            {program.thisWeek.map((s, i) => (
-              <div key={i} className="flex-1">
-                <div className="h-1 rounded-full" style={{ background: s.done ? color(m.id) : 'rgb(var(--rule))' }} />
-                <div className={`mt-1.5 truncate text-[12px] ${s.done ? 'text-ink' : 'text-ink2'}`}>{s.title}</div>
-              </div>
-            ))}
-          </div>
-        </Link>
-      </Section>
 
       {/* Progress */}
       <Section title="Framsteg" to={`/${m.slug}/framsteg`}>
