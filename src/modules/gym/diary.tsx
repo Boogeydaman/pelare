@@ -16,16 +16,43 @@ import { e1rm, equipmentAt, history, nextTemplate, notRecovered, programOf, targ
 
 const kgText = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
+/** The diary's muscle groups, in body order. */
+const GROUPS = ['Ben', 'Bröst', 'Rygg', 'Axlar', 'Armar', 'Mage', 'Höftrehab'];
+
 export function GymDiary() {
   const ctx = useCtx();
+  const [group, setGroup] = useState<string | null>(null);
   if (!ctx) return null;
   const ids = [...new Set(ctx.logs.flatMap((l) => (l.module === 'gym' && l.data?.kind === 'strength' ? l.data.exercises.filter((e) => e.sets.length).map((e) => e.id) : [])))].filter((id) => EX[id]);
+  const byGroup = GROUPS.map((g) => ({ g, ids: ids.filter((id) => EX[id].group === g) })).filter((x) => x.ids.length);
+  const others = ids.filter((id) => !GROUPS.includes(EX[id].group));
+  if (others.length) byGroup.push({ g: 'Övrigt', ids: others });
+  const open = byGroup.find((x) => x.g === group);
   return (
     <>
       <WeekExplain ctx={ctx} />
       <Section title="Träningsdagbok">
-        <p className="-mt-1 mb-3 text-[14px] text-ink2">Senaste passet, beräknat max (1RM) och vad appen föreslår nästa gång. Tryck för att se hela utvecklingen.</p>
-        {ids.length ? ids.map((id) => <DiaryRow key={id} id={id} ctx={ctx} />) : <Empty>När du har loggat ett gympass syns varje övning här med vikter, maxlyft och nästa mål.</Empty>}
+        {!ids.length ? <Empty>När du har loggat ett gympass syns varje övning här med vikter, maxlyft och nästa mål.</Empty> : open ? (
+          <>
+            <button onClick={() => setGroup(null)} className="-mt-1 mb-2 flex min-h-[40px] items-center gap-1 text-[15px] font-medium"><ChevronDown size={16} className="rotate-90" aria-hidden="true" /> Alla muskelgrupper</button>
+            <h3 className="mb-2 font-serif text-[28px] leading-tight">{open.g}</h3>
+            {open.ids.map((id) => <DiaryRow key={id} id={id} ctx={ctx} />)}
+          </>
+        ) : (
+          <>
+            <p className="-mt-1 mb-3 text-[14px] text-ink2">Välj muskelgrupp. För varje övning: senaste passet, beräknat max och vad appen föreslår nästa gång.</p>
+            <ul className="grid grid-cols-2 gap-2">
+              {byGroup.map(({ g, ids: list }) => (
+                <li key={g}>
+                  <button onClick={() => setGroup(g)} className="w-full rounded-2xl bg-raised px-4 py-3 text-left">
+                    <span className="block text-[17px] font-medium">{g}</span>
+                    <span className="num block text-[13px] text-ink2">{list.length} {list.length === 1 ? 'övning' : 'övningar'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </Section>
     </>
   );

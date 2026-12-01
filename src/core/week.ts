@@ -73,10 +73,12 @@ export function planWeek(ctx: ModuleCtx, modules: TrainingModule[], view: TodayV
   const preferred = future.filter((d) => d.fixed);
   const useFixed = fixedDays.length > 0 && preferred.length >= n;
   const pool = useFixed ? preferred : future;
-  const slots = sick ? [] : spread(pool, n);
+  const runOn = (k: number) => k >= 0 && k < 7 && (days[k].planned.includes('run') || days[k].done.includes('run'));
+  const best = !sick && n > 0 && n <= pool.length ? bestAssignment(pool, left, runOn) : null;
+  if (best) best.forEach((m, i) => { if (m) pool[i].planned = [m]; });
+  const slots = sick || best ? [] : spread(pool, n);
   // Assign gym and running to the chosen days so that runs never fall on consecutive days when it can
   // be avoided (rest day between runs), alternating with gym otherwise.
-  const runOn = (k: number) => k >= 0 && k < 7 && (days[k].planned.includes('run') || days[k].done.includes('run'));
   const l2 = { ...left };
   slots.forEach((d, i) => {
     const remaining = slots.length - i;
@@ -86,7 +88,7 @@ export function planWeek(ctx: ModuleCtx, modules: TrainingModule[], view: TodayV
     const m: MainId = pickRun ? 'run' : l2.gym > 0 ? 'gym' : 'run';
     d.planned = [m]; l2[m]--;
   });
-  const overflow = sick ? 0 : n - slots.length;
+  const overflow = sick || best ? 0 : n - slots.length;
 
   // Mobility: short sessions, rest days first, then alongside the other sessions.
   const mob = week.mobility;
@@ -121,4 +123,37 @@ export function planWeek(ctx: ModuleCtx, modules: TrainingModule[], view: TodayV
   }
   if (fixedDays.length && !useFixed && n > 0 && !sick) message += ' Dina valda träningsdagar räcker inte till allt, så planen använder även andra dagar.';
   return { days, tone, message };
+}
+
+/**
+ * Days and session types together: every way to place the gym and running sessions on the free days is
+ * tried (at most a few hundred in a week), and the best one wins – no run the day after a run (also
+ * counting runs already done or planned), sessions spread out, and gym not two days running if avoidable.
+ */
+export function bestAssignment(pool: { index: number }[], left: Record<MainId, number>, runBefore: (dayIndex: number) => boolean): (MainId | null)[] | null {
+  let best: (MainId | null)[] | null = null, bestCost = Infinity;
+  const cur: (MainId | null)[] = [];
+  const cost = (a: (MainId | null)[]) => {
+    let c = 0;
+    a.forEach((m, i) => {
+      if (!m) return;
+      const d = pool[i].index;
+      const prevI = pool.findIndex((x) => x.index === d - 1);
+      const prev = prevI >= 0 ? a[prevI] : (runBefore(d - 1) ? 'run' : null);
+      if (m === 'run' && prev === 'run') c += 10;
+      if (m === 'gym' && prev === 'gym') c += 2;
+      if (prev) c += 1;
+      c += i * 0.01; // earlier is slightly better – less left for the end of the week
+    });
+    return c;
+  };
+  const go = (i: number, g: number, r: number) => {
+    if (i === pool.length) { if (!g && !r) { const c = cost(cur); if (c < bestCost) { bestCost = c; best = [...cur]; } } return; }
+    if (pool.length - i < g + r) return;
+    if (g) { cur[i] = 'gym'; go(i + 1, g - 1, r); }
+    if (r) { cur[i] = 'run'; go(i + 1, g, r - 1); }
+    cur[i] = null; go(i + 1, g, r);
+  };
+  go(0, left.gym, left.run);
+  return best;
 }

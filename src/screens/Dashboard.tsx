@@ -7,7 +7,7 @@ import { fmtDate, isSameDay, weekStart } from '../core/format';
 import type { SessionLog, TestResult } from '../core/types';
 import { gymDaysOf } from '../modules/common';
 import { EX, MUSCLES, MUSCLE_NAME, type Muscle } from '../modules/gym/exercises';
-import { weekVolume, weeklyTarget } from '../modules/gym/planner';
+import { deloadWeek, weekVolume, weeklyTarget } from '../modules/gym/planner';
 import type { ModuleCtx } from '../modules/types';
 import { NumberInput, parseNum } from '../shared/ui/fields';
 import { Kicker, Primary, Segmented, Sheet, color } from '../shared/ui/kit';
@@ -19,7 +19,8 @@ export const WEIGHT = 'bodyweight';
 
 /** Each muscle this week: sets done against the weekly target, and exercises – recommended and done. */
 export function muscleWeek(ctx: ModuleCtx) {
-  const target = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const full = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const target = deloadWeek(ctx).on ? Math.max(2, Math.round(full / 2)) : full; // deload week: half
   const done = weekVolume(ctx);
   const from = weekStart(ctx.now).getTime();
   const exDone: Record<string, Set<string>> = {};
@@ -108,7 +109,7 @@ function MuscleRings({ ctx }: { ctx: ModuleCtx }) {
         <span className="num text-[13px] text-ink2">{Math.round(total)} av {goal} set</span>
       </div>
       <p className="mt-2 text-[14px] leading-snug text-ink2">
-        Mål: {rows[0].target} set per muskel i veckan, ungefär {rows[0].exTarget} övningar. {left.length ? `Mest kvar: ${left.slice(0, 3).map((r) => MUSCLE_NAME[r.muscle].toLowerCase()).join(', ')}.` : 'Alla muskler har nått veckans mål.'}
+        {deloadWeek(ctx).on ? 'Deloadvecka – halva målet. ' : ''}Mål: {rows[0].target} set per muskel i veckan, ungefär {rows[0].exTarget} övningar. {left.length ? `Mest kvar: ${left.slice(0, 3).map((r) => MUSCLE_NAME[r.muscle].toLowerCase()).join(', ')}.` : 'Alla muskler har nått veckans mål.'}
       </p>
       <ul className="mt-4 grid grid-cols-3 gap-x-2 gap-y-4">
         {rows.map((r) => {

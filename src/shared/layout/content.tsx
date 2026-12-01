@@ -37,7 +37,14 @@ export function ContentList({ content }: { content: Content }) {
   return (
     <ol>
       {content.kind === 'strength' && content.items.map((it, i) => row(i,
-        <><span className="num w-5 text-[14px] text-ink2">{i + 1}</span><span className="text-[17px] font-medium">{it.name}</span></>,
+        <><span className="num w-5 text-[14px] text-ink2">{i + 1}</span><span>
+          <span className="block text-[17px] font-medium">{it.name}</span>
+          {(it.aim || it.last) && (
+            <span className="mt-0.5 block font-serif text-[15px] italic leading-snug text-ink2">
+              {it.aim ? `Sikta på ${it.aim}` : ''}{it.aim && it.last ? ' · ' : ''}{it.last ? `senast ${it.last.replace(/^[^·]*· /, '')}` : ''}
+            </span>
+          )}
+        </span></>,
         <span className="num text-[15px] text-ink2">{it.sets} × {it.reps[0]}{it.reps[1] !== it.reps[0] ? `–${it.reps[1]}` : ''}{it.unit === 'sek' ? ' s' : ''}</span>,
         <ExerciseHow module="gym" id={it.id} name={it.name} compact />,
       ))}

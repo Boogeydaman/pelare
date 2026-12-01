@@ -49,6 +49,7 @@ export function Today() {
         <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink2">{fmtDayLong(ctx.now)}</span>
         <IconButton ariaLabel="Inställningar" onClick={() => nav('/installningar')}><Settings2 size={22} strokeWidth={1.75} /></IconButton>
       </header>
+      <Quote now={ctx.now} />
       <div className="mt-2 flex items-center justify-between gap-4">
         <h1 className="font-serif text-[40px] leading-[1.02]">{greeting(ctx.now)}<br /><span className="text-ink2">Dag {((ctx.now.getDay() + 6) % 7) + 1} av 7.</span></h1>
         <Link to="/du" aria-label="Veckan" className="shrink-0"><Pillars week={view.week} /></Link>
@@ -56,8 +57,8 @@ export function Today() {
 
       <button onClick={() => setFormOpen(true)} className="mt-4 flex w-full items-center justify-between rounded-2xl bg-ink/[0.05] px-4 py-2.5 text-left">
         <span>
-          <span className="block text-[13px] text-ink2">Dagsform</span>
-          <span className="block text-[17px] font-medium">{FEELING[c.feeling]} · {c.minutes} min · {c.place === 'gym' ? 'gym' : c.place === 'home' ? 'hemma' : 'på resa'}</span>
+          <span className="block text-[13px] text-ink2">Din dag – känsla, tid och var du tränar</span>
+          <span className="block text-[17px] font-medium">{FEELING[c.feeling]} · {c.minutes} min · {c.place === 'gym' ? 'på gym' : c.place === 'home' ? 'hemma' : 'på resa'}</span>
         </span>
         <span className="text-[15px] text-ink2">Ändra</span>
       </button>
@@ -394,5 +395,25 @@ function RestCard({ s, plan }: { s: PlannedSession; plan: WeekPlan }) {
         <span>Logga en promenad</span><ChevronRight size={18} className="text-ink2" aria-hidden="true" />
       </Link>
     </section>
+  );
+}
+
+/** Short, well-known lines from Jocko Willink – one a day, in his own words. */
+export const QUOTES = [
+  'Discipline equals freedom.',
+  "Don't count on motivation. Count on discipline.",
+  'Get after it.',
+  'Default: aggressive.',
+  "It's not what you preach, it's what you tolerate.",
+  'Extreme ownership.',
+];
+export const quoteOfDay = (now: Date) => QUOTES[Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 864e5) % QUOTES.length];
+
+function Quote({ now }: { now: Date }) {
+  return (
+    <figure className="mt-3">
+      <blockquote className="font-serif text-[17px] italic leading-snug text-ink2">”{quoteOfDay(now)}”</blockquote>
+      <figcaption className="mt-0.5 text-[12px] text-ink2">— Jocko Willink</figcaption>
+    </figure>
   );
 }

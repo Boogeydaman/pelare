@@ -207,6 +207,19 @@ export function estimateMinutes(items: StrengthItem[]): number {
 }
 
 /** Builds a planned session from a template: substitutes for the place, sets loads, fits the time. */
+/**
+ * Deload: every sixth week of the gym programme is lighter – about half the sets, the same weights and
+ * 3–4 reps in reserve – so tiredness can clear and the next block starts fresh (H; common practice in
+ * block programmes, e.g. Nippard and Israetel). Not for the hip rehab, which has its own phases.
+ */
+export const DELOAD_EVERY = 6;
+export function deloadWeek(ctx: ModuleCtx): { week: number; on: boolean } {
+  const id = ctx.profile.enrollments.gym?.programId;
+  const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? ctx.now);
+  const week = Math.max(1, Math.floor((weekStart(ctx.now).getTime() - weekStart(started).getTime()) / (7 * 864e5)) + 1);
+  return { week, on: id !== 'hip_rehab' && week % DELOAD_EVERY === 0 };
+}
+
 export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: number; reasons?: string[] } = {}): PlannedSession {
   const place = ctx.checkin.place;
   const eq = equipmentAt(ctx.profile, place);
@@ -249,6 +262,10 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     ramps++;
   }
 
+  // Deload week: half the sets (at least one), the same weight, the bottom of the rep range.
+  const deload = deloadWeek(ctx).on && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core');
+  if (deload) for (const it of items) { it.sets = Math.max(1, Math.ceil(it.sets / 2)); it.target = it.reps[0]; it.warmup = it.warmup?.slice(-1); }
+
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
   const limit = opts.minutes ?? ctx.checkin.minutes;
@@ -269,6 +286,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const tired = notRecovered(ctx).filter((m) => hit.includes(m));
 
   const reasons = [
+    ...(deload ? [`Deloadvecka (vecka ${deloadWeek(ctx).week}): halva seten, samma vikt och 3–4 reps kvar. Tröttheten hinner släppa – nästa vecka är du starkare.`] : []),
     ...(opts.reasons ?? []),
     ...(low.length ? [`${low.map((m) => MUSCLE_NAME[m]).join(' och ')}: ${low.map((m) => fmtKg(week[m])).join(' och ')} av ${goal} set den här veckan.`] : []),
     ...progress,

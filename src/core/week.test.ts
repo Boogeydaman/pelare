@@ -111,3 +111,17 @@ describe('Din vecka', () => {
     for (let k = 1; k < runDays.length; k++) expect(runDays[k] - runDays[k - 1], runDays.join(',')).toBeGreaterThan(1);
   });
 });
+
+describe('Byta löpning mot gym', () => {
+  it('kör du gym en löpdag läggs löpningen dagen efter – och löppassen sprids med vilodag', () => {
+    const p = profile();
+    const gymTue: SessionLog = { id: 'g1', module: 'gym', type: 'fb_b', title: 'Helkropp B', startedAt: '2026-12-01T18:00:00', minutes: 50,
+      data: { kind: 'strength', exercises: [{ id: 'bench', name: 'B', sets: [{ kg: 60, reps: 8 }, { kg: 60, reps: 8 }, { kg: 60, reps: 8 }] }] } };
+    const wed = ctx(at('2026-12-02T09:00:00'), [gymTue], p);
+    const v = coach(wed, MODULE_LIST);
+    expect(v.primary.module).toBe('run');
+    const days = planWeek(wed, MODULE_LIST, v).days;
+    const runDays = days.filter((d) => d.planned.includes('run')).map((d) => d.index);
+    for (let k = 1; k < runDays.length; k++) expect(runDays[k] - runDays[k - 1], runDays.join(',')).toBeGreaterThan(1);
+  });
+});

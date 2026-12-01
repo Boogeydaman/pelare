@@ -136,6 +136,12 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   const onDay = fixed.length > 0 && fixed.includes(todayIdx);
   // No slack left in the week: gym and running go before stretching (which fits as an add-on).
   const noSlack = !comeback && mainLeft > 0 && mainLeft >= daysLeft;
+  // Runs need a day between them, so 3 runs need 5 days. When the runs left only just fit (a run was moved
+  // for something else, say), running goes first – then the rest of the week still has room for rest days.
+  const runW = week.find((w) => w.module === 'run');
+  const runLeft = runW ? Math.max(0, runW.target - runW.done) : 0;
+  const runTight = runLeft > 0 && runLeft * 2 - 1 >= daysLeft;
+  const dayDone = doneToday.length > 0;
   if (offDay && mainLeft > 0) notes.push({ text: 'I dag är ingen av dina valda träningsdagar. Veckans pass ryms ändå på dem, så i dag blir det lugnare.' });
 
   type Scored = { s: PlannedSession; score: number; blocked?: string };
@@ -162,6 +168,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
       if (comeback && hard) score -= 0.3;
       if (doneToday) score -= 0.7;
       if (m.id === 'run' && aerobicBehind) score += 0.15;
+      if (m.id === 'run' && runTight && s.type !== 'walk' && !dayDone) score += 0.45;
       if (m.id === 'gym' || m.id === 'run') {
         if (offDay) score -= 0.5; else if (onDay && left > 0) score += 0.15;
         if (noSlack && left > 0) score += 0.5;
