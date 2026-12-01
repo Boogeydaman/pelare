@@ -11,7 +11,7 @@ import { HOWTO } from './howto';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { useCtx } from '../../core/ctx';
 import { EX, MUSCLE_NAME } from './exercises';
-import { equipmentAt, similar, swapItem } from './planner';
+import { adjustKg, equipmentAt, similar, swapItem } from './planner';
 import type { PlayerProps } from '../types';
 
 interface Saved { ex: number; set: number; phase: 'work' | 'feel'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean> }
@@ -37,14 +37,16 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   }, [plan, swaps, ctx?.logs]);
   const [ex, setEx] = useState(saved?.ex ?? 0);
   const [set, setSet] = useState(saved?.set ?? 0);
-  const [phase, setPhase] = useState<'work' | 'rest' | 'feel'>(saved?.phase ?? 'work');
+  const [phase, setPhase] = useState<'work' | 'rest' | 'feel' | 'check'>(saved?.phase ?? 'work');
+  // After the first set: how many reps were left – the next sets' weight is adjusted if it was clearly off.
+  const [adjusted, setAdjusted] = useState<string | null>(null);
   const [kg, setKg] = useState(saved?.kg ?? items[0]?.kg ?? 20);
   const [reps, setReps] = useState(saved?.reps ?? items[0]?.target ?? items[0]?.reps[0] ?? 8);
   const [results, setResults] = useState<ExerciseResult[]>(saved?.results ?? items.map((i) => ({ id: i.id, name: i.name, sets: [], unit: i.unit === 'sek' ? 'sek' : undefined, range: i.reps })));
 
   // Save after every change so a locked phone or reload does not lose the session.
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' ? 'work' : phase, kg, reps, results, swaps, warm } })); } catch { /* ignore */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, kg, reps, results, swaps, warm } })); } catch { /* ignore */ }
   }, [storageKey, ex, set, phase, kg, reps, results, swaps, warm]);
   const onFinish: typeof finishOuter = (data) => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } finishOuter(data); };
   const [help, setHelp] = useState(false);
@@ -79,7 +81,21 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     vibrate(30);
     unlockAudio();
     setResults((r) => r.map((x, i) => (i === ex ? { ...x, sets: [...x.sets, { kg: it.bodyweight ? 0 : kg, reps }] } : x)));
-    if (set + 1 < it.sets) { setSet(set + 1); setPhase('rest'); rest.start(it.restSec); } else setPhase('feel');
+    if (set + 1 < it.sets) {
+      setSet(set + 1);
+      setAdjusted(null);
+      const check = set === 0 && !it.bodyweight && kg > 0 && it.unit !== 'sek' && reps <= 15;
+      if (check) setPhase('check'); else { setPhase('rest'); rest.start(it.restSec); }
+    } else setPhase('feel');
+  };
+
+  /** The answer to "how many reps were left?" after the first set. */
+  const checked = (left: number | null) => {
+    if (left !== null) {
+      const w = adjustKg(kg, results[ex]?.sets[0]?.reps ?? reps, left, it.target ?? it.reps[0], it.step);
+      if (w !== null) { setKg(w); setAdjusted(`${w > kg ? 'Höjt' : 'Sänkt'} till ${fmtNum(w)} kg – du hade ${left >= 5 ? '4 eller fler' : left} reps kvar, målet är 2–3.`); }
+    }
+    setPhase('rest'); rest.start(it.restSec);
   };
 
   const feel = (f: Feel) => {
@@ -97,6 +113,23 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     setEx(ex + 1); setSet(0); setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]); setPhase('work');
   };
 
+  if (phase === 'check') {
+    return (
+      <div className="fade flex flex-1 flex-col">
+        <Dim>{it.name} · set 1 klart</Dim>
+        <h1 className="mt-2 font-serif text-title">Hur många reps hade du kvar?</h1>
+        <Dim className="mt-2 text-[15px] leading-snug">Ärligt svar ger rätt vikt i resten av seten. Målet är 2–3 kvar.</Dim>
+        <div className="mt-auto grid grid-cols-5 gap-2">
+          {[0, 1, 2, 3, 5].map((v) => (
+            <button key={v} onClick={() => checked(v)} className="num flex h-[72px] items-center justify-center rounded-2xl text-[22px] font-semibold transition active:scale-[0.97]"
+              style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }} aria-label={v >= 5 ? '4 eller fler' : `${v} reps kvar`}>{v >= 5 ? '4+' : v}</button>
+          ))}
+        </div>
+        <button onClick={() => checked(null)} className="mt-3 min-h-[44px] text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>Hoppa över</button>
+      </div>
+    );
+  }
+
   if (phase === 'rest') {
     const next = items[ex];
     return (
@@ -107,6 +140,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
             <div className="num text-[76px] font-semibold leading-none tracking-tight">{fmtClock(rest.left)}</div>
           </Ring>
         </div>
+        {adjusted && <div className="mt-4 rounded-2xl px-4 py-2 text-center text-[14px] font-semibold" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>{adjusted}</div>}
         <Dim className="mt-4 max-w-[30ch] text-center text-[13px] leading-snug">
           {next.restSec >= 180 ? 'Tung basövning: 3–5 minuter låter dig orka lika mycket nästa set – det ger mer muskler och styrka än kort vila.' : next.restSec >= 60 ? '1–2 minuter räcker för den här övningen.' : ''}
         </Dim>

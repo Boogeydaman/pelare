@@ -130,6 +130,25 @@ export function rangeChanged(last: ExerciseResult, lo: number, hi: number): bool
 }
 const kgTxt = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
+/** The best estimated max of the last 2–3 sessions within six weeks – steadier than one session (a bad day). */
+export function recentMax(hist: { date: string; result: ExerciseResult }[]): number {
+  const newest = hist[0] ? new Date(hist[0].date).getTime() : 0;
+  return Math.max(0, ...hist.slice(0, 3).filter((h) => newest - new Date(h.date).getTime() <= 42 * 864e5).map((h) => estMax(h.result)));
+}
+
+/**
+ * In-session check after the first set: from the weight, the reps done and the reps you had left, the weight
+ * for the next sets so that about `rir` are left at the target. Changes only when it is off by at least one
+ * step and 4 %, and never more than 15 % at a time. Returns null when the weight is about right.
+ */
+export function adjustKg(kg: number, repsDone: number, left: number, targetReps: number, step: number, rir = 2): number | null {
+  if (kg <= 0 || step <= 0) return null;
+  const want = floorTo(kgFor(e1rm(kg, Math.min(15, repsDone + left)), targetReps, rir), step);
+  const capped = Math.min(kg * 1.15, Math.max(kg * 0.85, want));
+  const w = floorTo(capped, step);
+  return Math.abs(w - kg) >= step && Math.abs(w - kg) / kg >= 0.04 ? w : null;
+}
+
 /**
  * Plateau: the last three sessions with no progress in estimated max. Tips follow common practice for
  * breaking plateaus: a short deload, a rep-range change or a similar exercise for a while (H).
@@ -171,7 +190,7 @@ export function target(base: Exercise, logs: SessionLog[], range?: [number, numb
   // max instead of just adding a step – a percentage from the programme first, otherwise the weight that
   // leaves about 2 reps in reserve at the new target. Rounded down. The usual progression continues after.
   if (kg > 0 && ex.step > 0 && ex.id === hist[0].result.id && rangeChanged(last, lo, hi)) {
-    const max = estMax(last);
+    const max = recentMax(hist);
     if (max > 0) {
       if (load?.pct) {
         const baseKg = load.pct.base === 'tm' ? max * 0.9 : max;

@@ -373,3 +373,21 @@ describe('Dynamisk progression vid nytt repintervall', () => {
     expect(t.kg).toBeGreaterThan(82.5);
   });
 });
+
+describe('Justering under passet och stabilare max', () => {
+  it('efter första setet: för lätt höjs, för tungt sänks, nära rätt lämnas', async () => {
+    const { adjustKg } = await import('./planner');
+    expect(adjustKg(80, 8, 5, 8, 2.5)).toBe(85); // 4+ kvar vid 8 → tyngre (max 15 %)
+    expect(adjustKg(80, 8, 0, 8, 2.5)).toBe(75); // inget kvar → lättare
+    expect(adjustKg(80, 8, 2, 8, 2.5)).toBeNull(); // rätt
+    expect(adjustKg(80, 8, 3, 8, 2.5)).toBeNull(); // nära rätt – ingen ändring under 4 %
+    expect(adjustKg(100, 5, 5, 5, 2.5)).toBeLessThanOrEqual(115); // aldrig mer än 15 %
+  });
+
+  it('beräknat max: bästa av de senaste passen inom sex veckor, inte bara en dålig dag', async () => {
+    const { recentMax, history } = await import('./planner');
+    const logs = [log(24, [['squat', 70, [6, 6, 6], 3]]), log(24 * 4, [['squat', 80, [8, 8, 8]]]), log(24 * 60, [['squat', 120, [5, 5, 5]]])];
+    const m = recentMax(history(logs, 'squat'));
+    expect(Math.round(m)).toBe(107); // 80 × (1 + 10/30) – det dåliga passet och det gamla från 60 dagar sedan räknas inte
+  });
+});
