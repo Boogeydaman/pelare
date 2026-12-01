@@ -125,7 +125,7 @@ export function gymDaysOf(profile: Profile): number {
 /** Matching gym program for a number of gym days (gym), or the home program. */
 export function gymProgramFor(days: number, places: Profile['places'], equip: Profile['homeEquipment']): string {
   if (!places.includes('gym')) return equip.includes('dumbbell') ? 'home_db' : 'bodyweight';
-  return days <= 2 ? 'minimal' : days >= 4 ? 'upperlower' : 'fullbody';
+  return days <= 2 ? 'minimal' : days >= 6 ? 'ppl6' : days >= 4 ? 'upperlower' : 'fullbody';
 }
 
 /**

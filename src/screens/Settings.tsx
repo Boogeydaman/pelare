@@ -110,11 +110,11 @@ export function Settings() {
       ))}
       <Sheet open={edit === 'days'} onClose={() => setEdit(null)} title="Gympass per vecka">
         <div className="pb-4">
-          <OptionList value={gymDaysOf(p)} options={[1, 2, 3, 4].map((d) => ({ value: d, label: `${d} pass`, hint: d === 1 ? 'Två ger mer – det är WHO:s rekommendation' : d === 2 ? 'Minimalist' : d === 3 ? 'Helkropp' : 'Över/under' }))}
+          <OptionList value={gymDaysOf(p)} options={[1, 2, 3, 4, 5, 6].map((d) => ({ value: d, label: `${d} pass`, hint: d === 1 ? 'Två ger mer – det är WHO:s rekommendation' : d === 2 ? 'Minimalist' : d === 3 ? 'Helkropp' : d === 4 ? 'Över/under' : d === 5 ? 'Över/under plus ett extra pass' : 'Push/pull/ben' }))}
             onChange={(v) => {
               // Switch to the matching gym program when the number of days changes.
               const prog = gymProgramFor(v, p.places, p.homeEquipment);
-              const standard = ['minimal', 'fullbody', 'upperlower'].includes(p.enrollments.gym?.programId ?? 'fullbody');
+              const standard = ['minimal', 'fullbody', 'upperlower', 'ppl6'].includes(p.enrollments.gym?.programId ?? 'fullbody');
               const enrollments = standard && prog !== p.enrollments.gym?.programId && p.places.includes('gym') ? { ...p.enrollments, gym: { programId: prog, startedAt: new Date().toISOString() } } : p.enrollments;
               save({ gymDays: v, daysPerWeek: v + runsPerWeekOf(p), enrollments }); setEdit(null);
             }} />

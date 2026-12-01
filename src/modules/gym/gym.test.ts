@@ -305,3 +305,15 @@ describe('Bålpass att följa med', () => {
     expect(coreSession(cx(1)).content.kind).toBe('circuit');
   });
 });
+
+describe('Push/pull/ben 6×', () => {
+  it('sex pass – ben, press och drag två gånger var – och väljs vid sex gympass', async () => {
+    const { gymProgramFor } = await import('../common');
+    const p = PROGRAMS.find((x) => x.id === 'ppl6')!;
+    expect(p.sessions.length).toBe(6);
+    expect(p.perWeek).toBe(6);
+    for (const s of p.sessions) for (const x of s.slots) expect(EX[x.ex], `${s.type}: ${x.ex}`).toBeDefined();
+    expect(gymProgramFor(6, ['gym'], [])).toBe('ppl6');
+    expect(gymProgramFor(4, ['gym'], [])).toBe('upperlower');
+  });
+});
