@@ -107,6 +107,9 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
             <div className="num text-[76px] font-semibold leading-none tracking-tight">{fmtClock(rest.left)}</div>
           </Ring>
         </div>
+        <Dim className="mt-4 max-w-[30ch] text-center text-[13px] leading-snug">
+          {next.restSec >= 180 ? 'Tung basövning: 3–5 minuter låter dig orka lika mycket nästa set – det ger mer muskler och styrka än kort vila.' : next.restSec >= 60 ? '1–2 minuter räcker för den här övningen.' : ''}
+        </Dim>
         <div className="mt-8 text-center">
           <Dim className="text-[14px]">Sedan</Dim>
           <div className="mt-1 font-serif text-[28px] leading-tight">{next.name}</div>

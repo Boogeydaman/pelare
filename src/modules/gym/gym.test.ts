@@ -317,3 +317,14 @@ describe('Push/pull/ben 6×', () => {
     expect(gymProgramFor(4, ['gym'], [])).toBe('upperlower');
   });
 });
+
+describe('Vila mellan set', () => {
+  it('tunga basövningar 3–5 min, isolering 1–2 min, aldrig under en minut utanför rehab', async () => {
+    const { restFor } = await import('./planner');
+    expect(restFor(EX.squat, [3, 5])[0]).toBe(300);
+    expect(restFor(EX.squat, [6, 10])[0]).toBe(240);
+    expect(restFor(EX.bench, [6, 10])[0]).toBe(180);
+    expect(restFor(EX.lateral_db, [12, 15])[0]).toBe(90);
+    for (const e of Object.values(EX)) if (e.group !== 'Höftrehab') expect(restFor(e, e.reps)[1], e.id).toBeGreaterThanOrEqual(60);
+  });
+});

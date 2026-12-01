@@ -29,6 +29,30 @@ const DROP_PCT = 0.075;
 /** Hours a muscle needs after a hard session before it is trained hard again (H; Dr Mike: never train sore muscles). */
 const RECOVERY_H = 44;
 
+// ---------------------------------------------------------------- Rest between sets
+
+/** Heavy lower-body lifts with a high recovery cost – they get the longest rest. */
+const HEAVY_LOWER = new Set(['squat', 'front_squat', 'deadlift', 'hack_squat', 'rdl', 'leg_press', 'sl_leg_press', 'bb_reverse_lunge', 'lunge_bar']);
+
+/**
+ * strength.rest (Schoenfeld 2016: 3 min gave more growth and strength than 1 min; Grgic 2017: more than
+ * 1 min beats less): rest long enough to repeat the performance, short enough to keep the session moving.
+ * Heavy compound lifts 3–5 min (squats and deadlifts longest, ≤5 reps up to 5 min), other compounds ~3 min,
+ * bodyweight compounds ~2 min, isolation 1–2 min. Never under a minute – except timed home circuits (the
+ * slot sets its own rest) and the hip rehab's light exercises. Returns [preferred, shortest] in seconds.
+ */
+export function restFor(ex: Exercise, reps: [number, number]): [number, number] {
+  if (ex.group === 'Höftrehab') return [ex.rest, ex.rest];
+  const heavy = reps[1] <= 5;
+  if (ex.compound && ex.needs.length) {
+    if (HEAVY_LOWER.has(ex.id)) return [heavy ? 300 : 240, 180];
+    return [heavy ? 240 : 180, 150];
+  }
+  if (ex.compound) return [120, 90];
+  if (ex.primary.includes('abs') || ex.unit === 'sek') return [60, 60];
+  return [90, 60];
+}
+
 // ---------------------------------------------------------------- Equipment
 
 
@@ -225,8 +249,10 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     ramps++;
   }
 
-  // Fit the time: trim sets on the last exercises, then drop exercises (keep at least 3).
+  // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
+  // then drop exercises (keep at least 3).
   const limit = opts.minutes ?? ctx.checkin.minutes;
+  if (estimateMinutes(items) > limit) for (const it of items) if (it.restMin !== undefined) it.restSec = it.restMin;
   let guard = 0;
   while (estimateMinutes(items) > limit && guard++ < 40) {
     const trim = [...items].reverse().find((i) => i.sets > 2) ?? [...items].reverse().find((i) => i.sets > 1);
@@ -273,7 +299,7 @@ function toItem(t: Target, slot: Slot, last?: Done): StrengthItem {
   const bodyweight = t.kg === 0;
   return {
     id: t.ex.id, name: t.ex.name, sets: slot.sets, reps: range, kg: t.kg, step: t.ex.step || 2.5,
-    restSec: slot.rest ?? t.ex.rest, cue: t.ex.cue, bodyweight, unit: slot.unit ?? t.ex.unit,
+    restSec: slot.rest ?? restFor(t.ex, range)[0], restMin: slot.rest ?? restFor(t.ex, range)[1], cue: t.ex.cue, bodyweight, unit: slot.unit ?? t.ex.unit,
     // "Sikta på …" / "Samma vikt …" are shown in the aim box instead.
     note: [slot.note, last && t.note && /^(Sikta på|Samma vikt)/.test(t.note) ? undefined : t.note].filter(Boolean).join(' '),
     target: t.reps,

@@ -75,7 +75,7 @@ export interface Reason { text: string; source?: string }
 
 export interface StrengthItem {
   id: string; name: string; sets: number; reps: [number, number]; kg: number | null;
-  step: number; restSec: number; cue: string; bodyweight?: boolean;
+  step: number; restSec: number; restMin?: number; cue: string; bodyweight?: boolean; // restMin: shortest rest when the session must fit the time
   unit?: 'reps' | 'sek'; note?: string; target?: number; // planned reps for the first set
   last?: string; // what was done last time, e.g. "tis 17 nov · 60 kg × 8, 8, 7"
   aim?: string; // what to aim for today, e.g. "62,5 kg × 6–8"
