@@ -3,7 +3,7 @@
 import { Link } from 'react-router-dom';
 import type { ModuleId } from '../../core/types';
 import { MODULE } from '../../modules/registry';
-import { Figure } from './Figure';
+import { ExerciseVisual } from './ExerciseVisual';
 import { TechniqueVideos } from './TechniqueVideos';
 
 export function ExerciseHow({ module, id, name, compact }: { module: ModuleId; id: string; name: string; compact?: boolean }) {
@@ -12,7 +12,7 @@ export function ExerciseHow({ module, id, name, compact }: { module: ModuleId; i
   const steps = item?.how ?? item?.tips ?? [];
   return (
     <div className="pb-3">
-      <div className={compact ? 'mx-auto w-full max-w-[11rem]' : ''}><Figure anim={item?.anim} kind={module} label={name} size={compact ? 'sm' : 'lg'} /></div>
+      <div className={compact ? 'mx-auto w-full max-w-[11rem]' : ''}><ExerciseVisual exercise={id} anim={item?.anim} kind={module} label={name} size={compact ? 'sm' : 'lg'} /></div>
       {steps.length > 0 && (
         <ol className="mt-3">
           {steps.map((t, k) => (

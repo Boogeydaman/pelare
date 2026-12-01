@@ -10,6 +10,8 @@ interface KV { key: string; value: unknown }
 export interface SplashImage { id: string; date: string; blob: Blob }
 
 export interface TechniqueVideo { id: string; exercise: string; date: string; blob: Blob; type: string; size: number }
+/** Your own photo of an exercise (1–4 per exercise, shown one after another like a short clip). Stored only in the phone. */
+export interface ExerciseImage { id: string; exercise: string; date: string; blob: Blob; size: number }
 
 /** The session that is running right now, so a reload does not lose it. */
 export interface ActiveSession { plan: PlannedSession; startedAt: number; from: string; result?: LogData; finishedAt?: number }
@@ -21,6 +23,7 @@ class PelareDB extends Dexie {
   checkins!: Table<CheckIn, string>;
   videos!: Table<TechniqueVideo, string>;
   splash!: Table<SplashImage, string>;
+  images!: Table<ExerciseImage, string>;
 
   constructor() {
     super('pelare');
@@ -32,6 +35,7 @@ class PelareDB extends Dexie {
     });
     this.version(2).stores({ videos: 'id, exercise, date' });
     this.version(3).stores({ splash: 'id, date' });
+    this.version(4).stores({ images: 'id, exercise, date' });
   }
 }
 
@@ -83,6 +87,9 @@ export const useSplashImages = () => useLiveQuery(async () => (await db.splash.t
 export const saveSplashImage = (i: SplashImage) => db.splash.put(i);
 export const deleteSplashImage = (id: string) => db.splash.delete(id);
 export const deleteVideo = (id: string) => db.videos.delete(id);
+export const useImages = (exercise: string) => useLiveQuery(async () => (await db.images.where('exercise').equals(exercise).toArray()).sort((a, b) => a.date.localeCompare(b.date)), [exercise]);
+export const saveImage = (i: ExerciseImage) => db.images.put(i);
+export const deleteImage = (id: string) => db.images.delete(id);
 // Your own gym exercises (kept as plain data so that the core does not depend on the gym module).
 export const useCustomExercises = <T = import('../modules/gym/custom').CustomExercise>() => useLiveQuery(async () => (await getKV<T[]>('customExercises')) ?? [], []);
 export const saveCustomExercises = (list: unknown[]) => setKV('customExercises', list);
@@ -98,7 +105,7 @@ export async function removeSampleData() {
 }
 
 export async function resetAll() {
-  await Promise.all([db.kv.clear(), db.sessions.clear(), db.tests.clear(), db.checkins.clear(), db.videos.clear(), db.splash.clear()]);
+  await Promise.all([db.kv.clear(), db.sessions.clear(), db.tests.clear(), db.checkins.clear(), db.videos.clear(), db.splash.clear(), db.images.clear()]);
   try { ['pelare.gymplayer', 'pelare.installHidden'].forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
 }
 

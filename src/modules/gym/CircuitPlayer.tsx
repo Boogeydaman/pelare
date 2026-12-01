@@ -6,7 +6,7 @@ import { vibrate } from '../../core/format';
 import type { CircuitItem } from '../../core/types';
 import { Dim, ON_DIM, OnButton, RoundButton, ACCENT } from '../../shared/player/parts';
 import { useCountdown } from '../../shared/ui/hooks';
-import { Figure } from '../../shared/ui/Figure';
+import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
 import { Ring, Sheet } from '../../shared/ui/kit';
 import { beep, unlockAudio } from '../../shared/ui/sound';
 import { AbHow } from '../../shared/layout/content';
@@ -74,7 +74,7 @@ export function CircuitPlayer({ plan, onProgress, onFinish }: PlayerProps) {
         <Info size={16} aria-hidden="true" /> Hur gör man?
       </button>
       <button onClick={() => setHelp(true)} className="mx-auto mt-1 block w-40" aria-label={`Visa hur man gör ${show.item.name.toLowerCase()}`}>
-        <Figure anim={a?.anim} kind="gym" label={show.item.name} size="sm" onPillar />
+        <ExerciseVisual exercise={show.item.id} anim={a?.anim} kind="gym" label={show.item.name} size="sm" onPillar />
       </button>
 
       <div className="flex flex-1 items-center justify-center py-4">

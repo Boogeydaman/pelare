@@ -4,7 +4,8 @@ import { fmtClock, fmtNum } from '../../core/format';
 import { ExerciseHow } from '../ui/ExerciseHow';
 import type { Content, LogData, PlannedSession } from '../../core/types';
 import { MODULE_NAME } from '../ui/kit';
-import { Figure } from '../ui/Figure';
+import { ExerciseVisual } from '../ui/ExerciseVisual';
+import { TechniqueVideos } from '../ui/TechniqueVideos';
 import { ABS } from '../../modules/gym/abs';
 
 /** How a follow-along ab exercise is done: figure and three steps. */
@@ -13,8 +14,9 @@ export function AbHow({ id }: { id: string }) {
   if (!a) return null;
   return (
     <div className="pb-3">
-      <div className="mx-auto w-full max-w-[11rem]"><Figure anim={a.anim} kind="gym" label={a.name} size="sm" /></div>
+      <div className="mx-auto w-full max-w-[11rem]"><ExerciseVisual exercise={id} anim={a.anim} kind="gym" label={a.name} size="sm" /></div>
       <ol className="mt-3">{a.how.map((t, k) => <li key={k} className="flex gap-3 border-t border-rule py-2.5 text-[15px] leading-snug"><span className="num w-4 shrink-0 text-ink2">{k + 1}</span><span>{t}</span></li>)}</ol>
+      <TechniqueVideos exercise={id} name={a.name} />
     </div>
   );
 }

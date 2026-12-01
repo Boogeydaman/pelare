@@ -3,11 +3,11 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { saveProfile, saveSession, saveTest, uid } from '../../core/db';
 import { useCtx } from '../../core/ctx';
+import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
 import { fmtDate, fmtNum } from '../../core/format';
 import type { SessionLog } from '../../core/types';
 import type { TestDef, TrainingModule } from '../../modules/types';
 import { Empty, Page, Row, Section, Stat } from '../../shared/layout/page';
-import { Figure } from '../../shared/ui/Figure';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { Field, NumberInput, parseNum } from '../../shared/ui/fields';
 import { Primary, Sheet, color } from '../../shared/ui/kit';
@@ -203,7 +203,7 @@ export function LibraryDetail({ m }: { m: TrainingModule }) {
   if (!item) return <Page title="Hittades inte" back={`/${m.slug}/bibliotek`}><Empty>Den här finns inte längre.</Empty></Page>;
   return (
     <Page kicker={item.group} kind={m.id} title={item.name} back={`/${m.slug}/bibliotek`}>
-      <Figure anim={item.anim} kind={m.id} label={item.name} />
+      <ExerciseVisual exercise={item.id} anim={item.anim} kind={m.id} label={item.name} />
       <p className="mt-4 text-[15px] text-ink2">{item.meta}</p>
       <Section title="Så gör du">
         <ol>

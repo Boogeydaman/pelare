@@ -4,7 +4,7 @@ import { vibrate } from '../../core/format';
 import type { HoldItem } from '../../core/types';
 import { Dim, ON_DIM, OnButton, RoundButton } from '../../shared/player/parts';
 import { useCountdown } from '../../shared/ui/hooks';
-import { Figure } from '../../shared/ui/Figure';
+import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
 import { Ring, Sheet } from '../../shared/ui/kit';
 import { STRETCH_HOW } from './howto';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
@@ -61,12 +61,12 @@ export function MobilityPlayer({ plan, onProgress, onFinish }: PlayerProps) {
       )}
 
       <button onClick={() => setHelp(true)} className="mx-auto mt-2 block w-40" aria-label={`Visa hur man gör ${cur.name.toLowerCase()}`}>
-        <Figure anim={STRETCH_ANIM[cur.id]} kind="mobility" label={cur.name} size="sm" onPillar />
+        <ExerciseVisual exercise={cur.id} anim={STRETCH_ANIM[cur.id]} kind="mobility" label={cur.name} size="sm" onPillar />
       </button>
 
       <Sheet open={help} onClose={() => setHelp(false)} title={cur.name}>
         <div className="pb-4">
-          <Figure anim={STRETCH_ANIM[cur.id]} kind="mobility" label={cur.name} />
+          <ExerciseVisual exercise={cur.id} anim={STRETCH_ANIM[cur.id]} kind="mobility" label={cur.name} />
           <ol className="mt-4">
             {STRETCH_HOW[cur.id]?.how.map((t, i) => (
               <li key={i} className="flex gap-4 border-t border-rule py-3 text-[16px] leading-snug"><span className="num w-4 shrink-0 text-ink2">{i + 1}</span><span>{t}</span></li>

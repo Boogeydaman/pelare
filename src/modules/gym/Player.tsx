@@ -5,7 +5,7 @@ import { fmtClock, fmtNum, vibrate } from '../../core/format';
 import type { ExerciseResult, Feel, StrengthItem } from '../../core/types';
 import { Dim, ON, ON_DIM, ON_LINE, OnButton, RoundButton, ACCENT, ON_ACCENT } from '../../shared/player/parts';
 import { useCountdown } from '../../shared/ui/hooks';
-import { Figure } from '../../shared/ui/Figure';
+import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
 import { Ring, Sheet } from '../../shared/ui/kit';
 import { HOWTO } from './howto';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
@@ -254,7 +254,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
       <Sheet open={help} onClose={() => setHelp(false)} title={it.name}>
         <div className="pb-4">
-          <Figure anim={HOWTO[it.id]?.anim} kind="gym" label={it.name} />
+          <ExerciseVisual exercise={it.id} anim={HOWTO[it.id]?.anim} kind="gym" label={it.name} />
           <ol className="mt-4">
             {HOWTO[it.id]?.how.map((t, i) => (
               <li key={i} className="flex gap-4 border-t border-rule py-3 text-[16px] leading-snug"><span className="num w-4 shrink-0 text-ink2">{i + 1}</span><span>{t}</span></li>

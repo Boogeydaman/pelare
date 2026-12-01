@@ -4,6 +4,7 @@ import { Trash2, Video } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { deleteVideo, saveVideo, uid, useVideos, type TechniqueVideo } from '../../core/db';
 import { fmtDate } from '../../core/format';
+import { ViewPicker } from './ExerciseVisual';
 
 const MAX = 400 * 1024 * 1024;
 
@@ -19,6 +20,8 @@ export function TechniqueVideos({ exercise, name, onPillar }: { exercise: string
   };
   const border = onPillar ? '1.5px solid rgb(var(--onpillar) / 0.45)' : '1px solid rgb(var(--rule))';
   return (
+    <>
+    <ViewPicker exercise={exercise} name={name} onPillar={onPillar} />
     <section className="mt-6">
       <div className="text-[13px] font-medium opacity-80">Dina teknikvideor</div>
       <p className="mt-1 text-[13px] opacity-70">Filma ett set från sidan och jämför med gubben. Videorna sparas bara i telefonen och följer inte med i säkerhetskopian.</p>
@@ -32,6 +35,7 @@ export function TechniqueVideos({ exercise, name, onPillar }: { exercise: string
         onChange={(e) => { add(e.target.files?.[0]); e.target.value = ''; }} aria-label={`Spela in video av ${name}`} />
       {msg && <p className="mt-2 text-[13px]" role="status">{msg}</p>}
     </section>
+    </>
   );
 }
 
