@@ -43,7 +43,7 @@ export function CtxProvider({ children }: { children: ReactNode }) {
     // New day: start from the time and place used last time (not the feeling – that is today's).
     const lastUsed = [...recent].sort((a, b) => b.date.localeCompare(a.date))[0];
     const checkin: CheckIn = stored ?? { date: key, feeling: 'okej', minutes: lastUsed?.minutes ?? 45, place: lastUsed?.place ?? profile.places[0] };
-    return { profile, logs, tests, checkin, now: new Date(minute * 60_000), recentCheckins: recent };
+    return { profile, logs, tests, checkin, now: new Date(minute * 60_000), recentCheckins: recent, checkinSet: !!stored };
   }, [profile, logs, tests, stored, key, recent, minute, custom]);
   return createElement(Ctx.Provider, { value }, children);
 }

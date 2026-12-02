@@ -14,7 +14,15 @@ import { EX, MUSCLE_NAME } from './exercises';
 import { adjustKg, equipmentAt, similar, swapItem } from './planner';
 import type { PlayerProps } from '../types';
 
-interface Saved { ex: number; set: number; phase: 'work' | 'feel'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean> }
+interface Saved { ex: number; set: number; phase: 'work' | 'feel'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[] }
+
+/** Move the exercise at position `j` to position `now`; the ones in between shift one step later. */
+export function moveTo<T>(list: T[], j: number, now: number): T[] {
+  const next = [...list];
+  const [x] = next.splice(j, 1);
+  next.splice(now, 0, x);
+  return next;
+}
 const KEY = 'pelare.gymplayer';
 
 function restore(storageKey: string): Saved | null {
@@ -31,10 +39,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   // Ticked warm-up sets, keyed "exercise:set" (and "exercise:done" when the warm-up is finished).
   const [warm, setWarm] = useState<Record<string, boolean>>(saved?.warm ?? {});
   // Exercises swapped during the session get their own target from the history.
-  const items: StrengthItem[] = useMemo(() => {
-    const base = plan.content.kind === 'strength' ? plan.content.items : [];
-    return base.map((it, i) => (swaps[i] ? swapItem(it, swaps[i], ctx?.logs ?? []) ?? it : it));
-  }, [plan, swaps, ctx?.logs]);
+  // The order can change during the session (a machine is busy): positions → the plan's exercises.
+  const base = useMemo(() => (plan.content.kind === 'strength' ? plan.content.items : []), [plan]);
+  const [order, setOrder] = useState<number[]>(saved?.order ?? base.map((_, i) => i));
+  const items: StrengthItem[] = useMemo(() => order.map((k) => base[k]).filter(Boolean)
+    .map((it, i) => (swaps[order[i]] ? swapItem(it, swaps[order[i]], ctx?.logs ?? []) ?? it : it)), [base, order, swaps, ctx?.logs]);
   const [ex, setEx] = useState(saved?.ex ?? 0);
   const [set, setSet] = useState(saved?.set ?? 0);
   const [phase, setPhase] = useState<'work' | 'rest' | 'feel' | 'check'>(saved?.phase ?? 'work');
@@ -46,15 +55,15 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
   // Save after every change so a locked phone or reload does not lose the session.
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, kg, reps, results, swaps, warm } })); } catch { /* ignore */ }
-  }, [storageKey, ex, set, phase, kg, reps, results, swaps, warm]);
+    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, kg, reps, results, swaps, warm, order } })); } catch { /* ignore */ }
+  }, [storageKey, ex, set, phase, kg, reps, results, swaps, warm, order]);
   const onFinish: typeof finishOuter = (data) => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } finishOuter(data); };
   const [help, setHelp] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const options = useMemo(() => (ctx && items[ex] ? similar(items[ex].id, equipmentAt(ctx.profile, ctx.checkin.place)) : []), [ctx, items, ex]);
   const swapTo = (id: string) => {
-    const next = { ...swaps, [ex]: id };
+    const next = { ...swaps, [order[ex]]: id };
     setSwaps(next);
     const n = swapItem(items[ex], id, ctx?.logs ?? []);
     if (n) { setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]); setResults((r) => r.map((x, i) => (i === ex ? { id: n.id, name: n.name, sets: [], unit: n.unit === 'sek' ? 'sek' : undefined, range: n.reps } : x))); }
@@ -105,6 +114,15 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     const n = items[ex + 1];
     setEx(ex + 1); setSet(0); setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]);
     setPhase('rest'); rest.start(90);
+  };
+
+  /** Do a later exercise now (the machine is busy); the current one comes right after. */
+  const doNow = (j: number) => {
+    if (j <= ex || set > 0) return;
+    setOrder(moveTo(order, j, ex));
+    setResults(moveTo(results, j, ex));
+    const n = items[j];
+    setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]); setListOpen(false);
   };
 
   const skip = () => {
@@ -163,7 +181,9 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
         <Dim>{it.name}</Dim>
         <h1 className="mt-2 font-serif text-title">Hur kändes sista setet?</h1>
         <div className="mt-auto flex flex-col gap-3">
-          {([[1, 'Lätt', 'Fyra reps eller fler kvar'], [2, 'Lagom', 'Ett till tre kvar'], [3, 'Tungt', 'Inget kvar']] as [Feel, string, string][]).map(([v, t, h]) => (
+          {((it.unit === 'sek'
+            ? [[1, 'Lätt', 'Kunde hållit klart längre'], [2, 'Lagom', 'Lite till hade gått'], [3, 'Tungt', 'Höll precis eller släppte']]
+            : [[1, 'Lätt', 'Fyra reps eller fler kvar'], [2, 'Lagom', 'Ett till tre kvar'], [3, 'Tungt', 'Inget kvar']]) as [Feel, string, string][]).map(([v, t, h]) => (
             <button key={v} onClick={() => feel(v)} className="flex h-[72px] items-center justify-between rounded-2xl px-6 text-left transition active:scale-[0.98]"
               style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
               <span className="text-[20px] font-semibold">{t}</span>
@@ -273,12 +293,13 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
       <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Passets övningar">
         <ol className="pb-4">
+          {set === 0 && items.length - ex > 1 && <li className="pb-2 text-[14px] text-ink2">Upptagen maskin? Tryck på en senare övning för att köra den nu – den här kommer direkt efter.</li>}
           {items.map((x, i) => (
-            <li key={i} className={`flex items-center justify-between gap-3 border-t border-rule py-3 ${i === ex ? 'font-semibold' : ''}`}>
+            <li key={i} onClick={() => doNow(i)} role={i > ex && set === 0 ? 'button' : undefined} className={`flex items-center justify-between gap-3 border-t border-rule py-3 ${i === ex ? 'font-semibold' : ''} ${i > ex && set === 0 ? 'cursor-pointer' : ''}`}>
               <span className="flex items-center gap-3">
                 <span className="num w-5 text-ink2">{i < ex ? <Check size={16} aria-label="Klar" /> : i + 1}</span>
                 <span>
-                  <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}</span>
+                  <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}{i > ex && set === 0 ? <span className="ml-2 text-[13px] font-medium underline underline-offset-4">Kör nu</span> : null}</span>
                   <span className="num block text-[13px] font-normal text-ink2">{x.sets} set × {x.reps[0]}{x.reps[1] !== x.reps[0] ? `–${x.reps[1]}` : ''}{x.unit === 'sek' ? ' s' : ''}{x.kg ? ` · ${fmtNum(x.kg)} kg` : ''}</span>
                 </span>
               </span>

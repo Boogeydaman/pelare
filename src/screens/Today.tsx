@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Play, Plus, Settings2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { coach, type TodayView } from '../core/coach';
 import { planWeek, type WeekPlan } from '../core/week';
@@ -11,7 +11,8 @@ import type { CheckIn, Feeling, ModuleId, PlannedSession, SessionLog } from '../
 import { MODULE_LIST } from '../modules/registry';
 import { RUN_ABOUT } from '../modules/run';
 import { ARTICLE, PRINCIPLE, articleFor } from '../core/articles';
-import { ContentList, Meta } from '../shared/layout/content';
+import { Meta } from '../shared/layout/content';
+import { DayFormFields, SessionPreview } from '../shared/layout/preview';
 import { InstallCard } from '../shared/ui/InstallCard';
 import { WrappedCard } from './Wrapped';
 import { Row } from '../shared/layout/page';
@@ -27,6 +28,7 @@ export function Today() {
   const nav = useNavigate();
   const [formOpen, setFormOpen] = useState(false);
   const [peek, setPeek] = useState(false);
+  const [gate, setGate] = useState(false); // the day form was never set today: ask before starting
   const [pick, setPick] = useState<string | null>(null);
   const [otherOpen, setOtherOpen] = useState(false);
 
@@ -63,6 +65,7 @@ export function Today() {
         <span className="text-[15px] text-ink2">Ändra</span>
       </button>
 
+      <PlanChanged plan={view.plan} today={view.today} main={main} now={ctx.now} />
       <WrappedCard />
       <SampleBanner />
       <div className="mt-4 empty:hidden"><InstallCard /></div>
@@ -85,7 +88,7 @@ export function Today() {
         <div className="mt-3">
           {active
             ? <Primary onClick={() => nav('/pass')}><Play size={18} fill="currentColor" /> Fortsätt: {active.plan.title}</Primary>
-            : <Primary onClick={() => start(main)}><Play size={18} fill="currentColor" /> Starta</Primary>}
+            : <Primary onClick={() => (ctx.checkinSet ? start(main) : setGate(true))}><Play size={18} fill="currentColor" /> Starta</Primary>}
         </div>
       </section>
       )}
@@ -148,9 +151,17 @@ export function Today() {
 
       <Sheet open={peek} onClose={() => setPeek(false)} title={main.title}>
         <div className="max-h-[60vh] overflow-y-auto pb-4">
-          <Meta s={main} className="mb-4" />
           {main.module === 'run' && RUN_ABOUT[main.type] && <p className="mb-4 rounded-2xl bg-ink/[0.05] px-4 py-3 text-[15px] leading-snug">{RUN_ABOUT[main.type]}</p>}
-          <ContentList content={main.content} />
+          <SessionPreview session={main} ctx={ctx} />
+        </div>
+      </Sheet>
+
+      <Sheet open={gate} onClose={() => setGate(false)} title="Innan du startar">
+        <div className="flex flex-col gap-5 pb-4">
+          <p className="text-[15px] leading-snug text-ink2">Hur är dagen? Passet anpassas efter svaret – tiden styr antal set och vila, känslan hur tungt det blir och platsen vilka övningar.</p>
+          <DayFormFields value={c} onChange={(p) => setCheckin(p)} />
+          <div className="rounded-2xl bg-ink/[0.05] px-4 py-3 text-[14px]"><span className="font-medium">{main.title}</span> <span className="text-ink2">· {main.minutes} min · {main.summary}</span></div>
+          <Primary onClick={async () => { await saveCheckin(c); setGate(false); start(main); }}><Play size={18} fill="currentColor" /> Starta passet</Primary>
         </div>
       </Sheet>
 
@@ -415,5 +426,44 @@ function Quote({ now }: { now: Date }) {
       <blockquote className="font-serif text-[17px] italic leading-snug text-ink2">”{quoteOfDay(now)}”</blockquote>
       <figcaption className="mt-0.5 text-[12px] text-ink2">— Jocko Willink</figcaption>
     </figure>
+  );
+}
+
+// ---------------------------------------------------------------- Why the plan changed since yesterday
+
+const PLAN_KEY = 'pelare.plan';
+const dk = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const NAME: Record<string, string> = { gym: 'gym', run: 'löpning' };
+
+/** What the week plan said about the coming days, saved each day – so today can be compared with yesterday's plan. */
+export function rememberPlan(plan: WeekPlan, now: Date) {
+  try {
+    const old = JSON.parse(localStorage.getItem(PLAN_KEY) ?? '{}') as Record<string, string[]>;
+    const keep = Object.fromEntries(Object.entries(old).filter(([k]) => {
+      const [y, m, d] = k.split('-').map(Number);
+      return new Date(y, m - 1, d).getTime() >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    }));
+    for (const d of plan.days) if (!d.past && !d.today) keep[dk(d.date)] = d.planned;
+    localStorage.setItem(PLAN_KEY, JSON.stringify(keep));
+  } catch { /* ignore */ }
+}
+export function plannedEarlier(now: Date): string[] | null {
+  try { return (JSON.parse(localStorage.getItem(PLAN_KEY) ?? '{}') as Record<string, string[]>)[dk(now)] ?? null; } catch { return null; }
+}
+
+function PlanChanged({ plan, today, main, now }: { plan: WeekPlan; today: TodayView; main: PlannedSession; now: Date }) {
+  const [before] = useState(() => plannedEarlier(now));
+  useEffect(() => { rememberPlan(plan, now); }, [plan, now]);
+  if (!before?.length || today.doneToday.length || before.includes(main.module)) return null;
+  const was = before.map((m) => NAME[m] ?? m).join(' och ');
+  const now2 = main.module === 'rest' ? 'vila' : main.module === 'mobility' ? 'rörlighet' : main.title.toLowerCase();
+  const why = today.notes.find((n) => /löp|ben|hård|trött|lugn|sjuk|valda träningsdagar|tillbaka/i.test(n.text))?.text
+    ?? 'Coachen räknar om varje dag utifrån vad som är gjort, vad som är kvar av veckan och hur återhämtad du är – i dag passade det här bättre. Det som flyttades ligger kvar senare i veckan.';
+  return (
+    <section className="mt-4 rounded-2xl border border-rule px-4 py-3">
+      <div className="text-[13px] font-medium text-ink2">Ändrat sedan i går</div>
+      <p className="mt-1 text-[15px] leading-snug">I går planerades {was} i dag – nu blir det {now2}.</p>
+      <p className="mt-1 text-[14px] leading-snug text-ink2">{why}</p>
+    </section>
   );
 }

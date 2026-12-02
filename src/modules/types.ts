@@ -14,6 +14,8 @@ export interface ModuleCtx {
   now: Date;
   /** Check-ins from the last 14 days (for sick days). Optional so tests can leave it out. */
   recentCheckins?: CheckIn[];
+  /** Today's day form was set by you (not the defaults) – otherwise the app asks before a session. */
+  checkinSet?: boolean;
 }
 
 export interface PlayerProps {

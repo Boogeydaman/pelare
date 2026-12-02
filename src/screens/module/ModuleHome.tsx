@@ -8,6 +8,7 @@ import { useStart } from '../../core/start';
 import type { PlannedSession } from '../../core/types';
 import type { TrainingModule } from '../../modules/types';
 import { ContentList, Meta } from '../../shared/layout/content';
+import { DayFormFields, SessionPreview, saveDayForm } from '../../shared/layout/preview';
 import { Empty, Row, Section, Stat } from '../../shared/layout/page';
 import { Primary, Segmented, Sheet, color } from '../../shared/ui/kit';
 import { MonthCalendar } from '../../shared/ui/Calendar';
@@ -17,6 +18,7 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
   const start = useStart();
   const nav = useNavigate();
   const [peek, setPeek] = useState<PlannedSession | null>(null);
+  const [gate, setGate] = useState(false);
   const [params, setParams] = useSearchParams();
   const diary = !!m.Diary && params.get('vy') === 'dagbok';
   const data = useMemo(() => ctx && {
@@ -85,7 +87,7 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
         <Meta s={next} className="mt-2" />
         <p className="mt-4 text-[15px] leading-snug">{next.reasons[0]?.text}</p>
         <div className="mt-5 flex items-center gap-4">
-          <Primary kind={m.id} onClick={() => start(next)} className="flex-1"><Play size={18} fill="currentColor" /> Starta</Primary>
+          <Primary kind={m.id} onClick={() => (ctx!.checkinSet ? start(next) : setGate(true))} className="flex-1"><Play size={18} fill="currentColor" /> Starta</Primary>
           <button onClick={() => setPeek(next)} className="min-h-[48px] px-2 text-[15px] font-medium">Visa passet</button>
         </div>
       </section>
@@ -125,11 +127,19 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
       <Sheet open={!!peek} onClose={() => setPeek(null)} title={peek?.title ?? ''}>
         {peek && (
           <div className="max-h-[60vh] overflow-y-auto pb-4">
-            <Meta s={peek} className="mb-4" />
-            <ContentList content={peek.content} />
-            <div className="pt-5"><Primary kind={m.id} onClick={() => { setPeek(null); start(peek); }}>Starta</Primary></div>
+            {peek.id === next.id ? <SessionPreview session={next} ctx={ctx!} /> : <><Meta s={peek} className="mb-4" /><ContentList content={peek.content} /></>}
+            <div className="pt-5"><Primary kind={m.id} onClick={() => { const s = peek.id === next.id ? next : peek; setPeek(null); if (ctx!.checkinSet) start(s); else setGate(true); }}>Starta</Primary></div>
           </div>
         )}
+      </Sheet>
+
+      <Sheet open={gate} onClose={() => setGate(false)} title="Innan du startar">
+        <div className="flex flex-col gap-5 pb-4">
+          <p className="text-[15px] leading-snug text-ink2">Hur är dagen? Passet anpassas efter svaret – tiden styr antal set och vila, känslan hur tungt det blir och platsen vilka övningar.</p>
+          <DayFormFields value={ctx!.checkin} onChange={(p) => saveDayForm(ctx!, p)} />
+          <div className="rounded-2xl bg-ink/[0.05] px-4 py-3 text-[14px]"><span className="font-medium">{next.title}</span> <span className="text-ink2">· {next.minutes} min · {next.summary}</span></div>
+          <Primary kind={m.id} onClick={async () => { await saveDayForm(ctx!, {}); setGate(false); start(next); }}><Play size={18} fill="currentColor" /> Starta passet</Primary>
+        </div>
       </Sheet>
     </div>
   );

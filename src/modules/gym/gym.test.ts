@@ -391,3 +391,11 @@ describe('Justering under passet och stabilare max', () => {
     expect(Math.round(m)).toBe(107); // 80 × (1 + 10/30) – det dåliga passet och det gamla från 60 dagar sedan räknas inte
   });
 });
+
+describe('Byta ordning under passet', () => {
+  it('en senare övning flyttas till nu, den nuvarande kommer direkt efter', async () => {
+    const { moveTo } = await import('./Player');
+    expect(moveTo(['knäböj', 'benpress', 'bencurl', 'vader'], 2, 1)).toEqual(['knäböj', 'bencurl', 'benpress', 'vader']);
+    expect(moveTo([0, 1, 2], 2, 0)).toEqual([2, 0, 1]);
+  });
+});
