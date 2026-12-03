@@ -8,7 +8,7 @@ import { removeSampleData, saveCheckin, saveSession, uid, useActive } from '../c
 import { fmtDayLong, isSameDay } from '../core/format';
 import { useStart } from '../core/start';
 import { plannedFor, rememberPlan } from '../core/plan';
-import type { CheckIn, Feeling, ModuleId, PlannedSession, SessionLog } from '../core/types';
+import type { CheckIn, ModuleId, PlannedSession, SessionLog } from '../core/types';
 import { MODULE_LIST } from '../modules/registry';
 import { RUN_ABOUT } from '../modules/run';
 import { ARTICLE, PRINCIPLE, articleFor } from '../core/articles';
@@ -19,7 +19,6 @@ import { WrappedCard } from './Wrapped';
 import { Row } from '../shared/layout/page';
 import { IconButton, Kicker, MODULE_NAME, Pillars, Primary, Segmented, Sheet, color, type WeekProgress } from '../shared/ui/kit';
 
-const FEELING: Record<Feeling, string> = { pigg: 'Pigg', okej: 'Okej', trott: 'Trött', sjuk: 'Sjuk' };
 const greeting = (d: Date) => { const h = d.getHours(); return h < 5 ? 'God natt.' : h < 10 ? 'God morgon.' : h < 17 ? 'Hej.' : 'God kväll.'; };
 
 export function Today() {
@@ -27,7 +26,6 @@ export function Today() {
   const start = useStart();
   const active = useActive();
   const nav = useNavigate();
-  const [formOpen, setFormOpen] = useState(false);
   const [peek, setPeek] = useState(false);
   const [gate, setGate] = useState(false); // the day form was never set today: ask before starting
   const [pick, setPick] = useState<string | null>(null);
@@ -57,14 +55,6 @@ export function Today() {
         <h1 className="font-serif text-[40px] leading-[1.02]">{greeting(ctx.now)}<br /><span className="text-ink2">Dag {((ctx.now.getDay() + 6) % 7) + 1} av 7.</span></h1>
         <Link to="/du" aria-label="Veckan" className="shrink-0"><Pillars week={view.week} /></Link>
       </div>
-
-      <button onClick={() => setFormOpen(true)} className="mt-4 flex w-full items-center justify-between rounded-2xl bg-ink/[0.05] px-4 py-2.5 text-left">
-        <span>
-          <span className="block text-[13px] text-ink2">Din dag – känsla, tid och var du tränar</span>
-          <span className="block text-[17px] font-medium">{FEELING[c.feeling]} · {c.minutes} min · {c.place === 'gym' ? 'på gym' : c.place === 'home' ? 'hemma' : 'på resa'}</span>
-        </span>
-        <span className="text-[15px] text-ink2">Ändra</span>
-      </button>
 
       <PlanChanged plan={view.plan} today={view.today} main={main} now={ctx.now} />
       <WrappedCard />
@@ -166,27 +156,6 @@ export function Today() {
         </div>
       </Sheet>
 
-      <Sheet open={formOpen} onClose={() => setFormOpen(false)} title="Dagsform">
-        <div className="flex flex-col gap-6 pb-4">
-          <div>
-            <div className="mb-2 text-[14px] text-ink2">Hur känns kroppen?</div>
-            <Segmented label="Känsla" value={c.feeling} onChange={(v) => setCheckin({ feeling: v })}
-              options={[{ value: 'pigg', label: 'Pigg' }, { value: 'okej', label: 'Okej' }, { value: 'trott', label: 'Trött' }, { value: 'sjuk', label: 'Sjuk' }]} />
-          </div>
-          <div>
-            <div className="mb-2 text-[14px] text-ink2">Hur mycket tid har du?</div>
-            <Segmented label="Tid" value={c.minutes} onChange={(v) => setCheckin({ minutes: v })}
-              options={[20, 30, 45, 60, 90].map((n) => ({ value: n, label: String(n) }))} />
-          </div>
-          <div>
-            <div className="mb-2 text-[14px] text-ink2">Var tränar du i dag?</div>
-            <Segmented label="Plats" value={c.place} onChange={(v) => setCheckin({ place: v })}
-              options={[{ value: 'gym', label: 'Gym' }, { value: 'home', label: 'Hemma' }, { value: 'travel', label: 'På resa' }]} />
-            <p className="mt-2 text-[13px] text-ink2">{c.place === 'travel' ? 'Inga redskap: dagens pass görs i kroppsvikt och räknas i programmet som vanligt.' : c.place === 'home' ? 'Passet anpassas efter utrustningen du har hemma.' : 'Hela gymmet.'}</p>
-          </div>
-          <Primary onClick={() => setFormOpen(false)}>Klar</Primary>
-        </div>
-      </Sheet>
     </div>
   );
 }
