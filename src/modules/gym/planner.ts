@@ -257,7 +257,7 @@ export function programOf(profile: Profile): GymProgram {
 }
 
 export function nextTemplate(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
-  if (program.id === 'rolling') return rollingNext(ctx, program);
+  if (program.id === 'rolling') return gymToday(ctx) ? rollingNext(ctx, program) : rollingAhead(ctx, program);
   if (program.id === 'hip_rehab') return hipTemplate(ctx);
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? 0);
   const types = new Set(program.sessions.map((s) => s.type));
@@ -444,13 +444,38 @@ const FAMILY: Record<'press' | 'drag' | 'ben', Muscle[]> = {
  * several families. Strong penalty for muscles that are not recovered (trained hard in the last ~44 h)
  * and for sessions done lately.
  */
-export function rollingNext(ctx0: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
-  // Gym already done today: the next session is not today, so choose it for the next gym day in the week
-  // plan (or tomorrow) – otherwise everything trained yesterday and today looks tired and the pick is just
-  // the least bad session for tonight.
-  // The same when the week plan has no gym today: then it is for the day the plan puts gym on.
-  const notToday = gymDoneToday(ctx0) || (plannedFor(ctx0.now) !== null && !plannedFor(ctx0.now)!.includes('gym'));
-  const ctx = notToday ? { ...ctx0, now: nextGymDay(ctx0.now) } : ctx0;
+/** The rolling programme's session for a gym session now (used when you train today). */
+export function rollingNext(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
+  const p = rollingPick(ctx, program);
+  return { tpl: p.tpl, index: p.index };
+}
+
+/** Will gym be trained today? Not when it is already done, the week plan has none today, or the last two days were both hard. */
+export function gymToday(ctx: ModuleCtx): boolean {
+  if (gymDoneToday(ctx)) return false;
+  const planned = plannedFor(ctx.now);
+  if (planned !== null && !planned.includes('gym')) return false;
+  const hardOn = (d: number) => ctx.logs.some((l) => isSameDay(l.startedAt, new Date(ctx.now.getTime() - d * 864e5))
+    && ((l.module === 'gym' && !l.type.startsWith('core')) || (l.module === 'run' && ['intervals', 'tempo', 'long', 'test'].includes(l.type))));
+  return !(hardOn(1) && hardOn(2));
+}
+
+/**
+ * The next rolling session when it is not for today: chosen for the next gym day in the week plan (or
+ * tomorrow), and never for a moment when its big muscles are still tired – then the next day at 17, up to
+ * three days ahead. So "next session" shows what you will do once recovered, not the least bad session tonight.
+ */
+export function rollingAhead(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
+  let at = gymDoneToday(ctx) || (plannedFor(ctx.now) !== null && !plannedFor(ctx.now)!.includes('gym')) ? nextGymDay(ctx.now) : new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate() + 1, 17);
+  for (let k = 0; k < 4; k++) {
+    const pick = rollingPick({ ...ctx, now: at }, program);
+    if (pick.sore === 0 || k === 3) return { tpl: pick.tpl, index: pick.index };
+    at = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1, 17);
+  }
+  return { tpl: program.sessions[0], index: 0 };
+}
+
+function rollingPick(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number; sore: number } {
   const days = gymDaysOf(ctx.profile);
   const goal = weeklyTarget(ctx.profile.goals.gym, days);
   const week = weekVolume(ctx);
@@ -512,5 +537,5 @@ export function rollingNext(ctx0: ModuleCtx, program: GymProgram): { tpl: Sessio
     const score = need + freq + split + (left === 1 ? 8 * lacking : 0) - 3 * sore - (k === 0 ? 12 : k === 1 ? 5 : 0) + Math.min(lastIdx(tpl.type), 20) * 0.1;
     if (score > bestScore) { bestScore = score; best = tpl; }
   }
-  return { tpl: best, index: gym.length };
+  return { tpl: best, index: gym.length, sore: soreBig(best) };
 }

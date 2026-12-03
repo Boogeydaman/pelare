@@ -1,6 +1,7 @@
 // Live updates for the Android app: the screens, programmes and coach are a web bundle inside the APK. On
 // start and when the app comes back to the foreground, it checks update.json on GitHub Pages; a newer
-// bundle is downloaded in the background and used the next time the app starts. The data stays where it is
+// bundle is downloaded in the background and switched to as soon as the app goes to the background (unless a
+// session is running) – otherwise the next time it starts. The data stays where it is
 // (same origin inside the app). If a new bundle fails to start, the updater rolls back to the previous one.
 // Changes to the native shell (new plugins, Android settings) still need a new APK.
 import { NATIVE } from './native';
@@ -10,6 +11,10 @@ const URL = 'https://boogeydaman.github.io/pelare/app/update.json';
 export const BUNDLE_VERSION = Number(import.meta.env.VITE_BUNDLE_VERSION ?? 0) || 0;
 
 let busy = false;
+/** A downloaded bundle waiting to be used. */
+let ready: string | null = null;
+/** Mid-session (a player open or a gym session saved to resume): never swap the app under it. */
+const midSession = () => { try { return location.hash.startsWith('#/pass') || !!localStorage.getItem('pelare.gymplayer'); } catch { return true; } };
 
 export async function startLiveUpdates() {
   if (!NATIVE) return;
@@ -34,9 +39,14 @@ export async function startLiveUpdates() {
       const have = bundles.find((b) => b.version === version && b.status === 'success');
       const bundle = have ?? await CapacitorUpdater.download({ url, version });
       await CapacitorUpdater.next({ id: bundle.id });
+      ready = bundle.id;
       try { localStorage.setItem('pelare.update.ready', version); } catch { /* ignore */ }
     } catch { /* offline or a bad file: try again next time */ } finally { busy = false; }
   };
   check();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { check(); return; }
+    // Out of sight: switch to the new bundle now, so the next look at the app already shows it.
+    if (ready && !midSession()) CapacitorUpdater.set({ id: ready }).catch(() => { /* next start then */ });
+  });
 }
