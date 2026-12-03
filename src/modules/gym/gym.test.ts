@@ -4,7 +4,7 @@ import type { ExerciseResult, Feel, Profile, SessionLog } from '../../core/types
 import type { ModuleCtx } from '../types';
 import { EX, EXERCISES, type Muscle } from './exercises';
 import { gymProgramFor, weeklySplit } from '../common';
-import { build, equipmentAt, nextTemplate, resolve, target, volume, weeklyTarget } from './planner';
+import { build, equipmentAt, nextTemplate, resolve, rollingNext, target, volume, weeklyTarget } from './planner';
 import { PROGRAMS } from './programs';
 import { gymRecords } from './progress';
 import { HOWTO } from './howto';
@@ -397,5 +397,24 @@ describe('Byta ordning under passet', () => {
     const { moveTo } = await import('./Player');
     expect(moveTo(['knäböj', 'benpress', 'bencurl', 'vader'], 2, 1)).toEqual(['knäböj', 'bencurl', 'benpress', 'vader']);
     expect(moveTo([0, 1, 2], 2, 0)).toEqual([2, 0, 1]);
+  });
+});
+
+describe('Rullande väljer efter veckans luckor', () => {
+  const profileR = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-01T10:00:00' }, run: { programId: '5k', startedAt: '2026-11-01' }, mobility: { programId: 'whole', startedAt: '2026-11-01' } }, createdAt: '2026-11-01' } as Profile;
+  const ex3 = (id: string, n = 3) => ({ id, name: EX[id].name, sets: Array.from({ length: n }, () => ({ kg: 40, reps: 10 })) });
+  const week: SessionLog[] = [
+    { id: 't', module: 'gym', type: 'upper_a', title: 'Överkropp A', startedAt: '2026-12-03T17:00:00', minutes: 55, data: { kind: 'strength', exercises: [ex3('incline_bench'), ex3('lat_pulldown'), ex3('cable_row'), ex3('lateral_cable'), ex3('oh_triceps', 2), ex3('db_curl', 2)] } },
+    { id: 'w', module: 'gym', type: 'ppl_legs1', title: 'Ben 1', startedAt: '2026-12-02T17:00:00', minutes: 55, data: { kind: 'strength', exercises: [ex3('squat'), ex3('rdl'), ex3('sl_leg_press'), ex3('leg_ext'), ex3('cable_crunch', 2)] } },
+  ];
+  const at = (iso: string): ModuleCtx => ({ profile: profileR, logs: week, tests: [], now: new Date(iso), checkin: { date: iso.slice(0, 10), feeling: 'okej', minutes: 60, place: 'gym' } });
+
+  it('inte ett dragpass dagen efter drag – och veckans sista pass fyller press och ben', () => {
+    expect(rollingNext(at('2026-12-04T09:00:00'), PROGRAM_BY_ID.rolling).tpl.type).not.toBe('ppl_pull2');
+    const last = rollingNext(at('2026-12-06T10:00:00'), PROGRAM_BY_ID.rolling).tpl;
+    const prim = last.slots.flatMap((s) => EX[s.ex].primary);
+    expect(prim.some((m) => ['chest', 'triceps'].includes(m))).toBe(true);
+    expect(prim.some((m) => ['quads', 'hamstrings', 'glutes'].includes(m))).toBe(true);
   });
 });

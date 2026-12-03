@@ -416,25 +416,68 @@ export function similar(id: string, eq: Set<Need>): Exercise[] {
  * Score = sets on muscles still under the weekly target, minus muscles that are not recovered,
  * minus sessions done recently (so the mix keeps rotating), plus a little for the longest-unused.
  */
+/** How much each muscle weighs when choosing the next session: big muscles first; small ones get work from the compound lifts too. */
+const PICK_WEIGHT: Record<Muscle, number> = {
+  chest: 1, lats: 1, upper_back: 1, quads: 1, hamstrings: 1, glutes: 0.8, side_delt: 0.7,
+  triceps: 0.6, biceps: 0.6, calves: 0.6, rear_delt: 0.5, front_delt: 0.4, abs: 0.4, traps: 0.3, forearms: 0.3,
+};
+/** The three movement families – each should come twice a week (strength.frequency). */
+const FAMILY: Record<'press' | 'drag' | 'ben', Muscle[]> = {
+  press: ['chest', 'triceps', 'front_delt', 'side_delt'], drag: ['lats', 'upper_back', 'biceps', 'rear_delt'], ben: ['quads', 'hamstrings', 'glutes', 'calves'],
+};
+
+/**
+ * Rolling: of all the gym sessions, the one that best fills this week's gaps. Points for sets that big
+ * muscles still need (weighted, primary and half for secondary), for families (press, drag, legs) that
+ * have had fewer than two sessions this week, and when it is the week's last session, for covering
+ * several families. Strong penalty for muscles that are not recovered (trained hard in the last ~44 h)
+ * and for sessions done lately.
+ */
 export function rollingNext(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
-  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const days = gymDaysOf(ctx.profile);
+  const goal = weeklyTarget(ctx.profile.goals.gym, days);
   const week = weekVolume(ctx);
   const tired = new Set(notRecovered(ctx));
+  const from = weekStart(ctx.now).getTime();
   const gym = ctx.logs.filter((l) => l.module === 'gym' && !l.type.startsWith('core')).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const recent = gym.slice(0, 4).map((l) => l.type);
   const lastIdx = (type: string) => { const k = gym.findIndex((l) => l.type === type); return k === -1 ? 99 : k; };
+  // Sessions this week per family (a session counts when it gave the family at least 3 sets).
+  const famSets = (sets: (m: Muscle) => number) => Object.fromEntries(Object.entries(FAMILY).map(([f, ms]) => [f, ms.reduce((a, m) => a + sets(m), 0)])) as Record<keyof typeof FAMILY, number>;
+  const thisWeek = gym.filter((l) => new Date(l.startedAt).getTime() >= from);
+  const exposures = { press: 0, drag: 0, ben: 0 };
+  for (const l of thisWeek) {
+    if (l.data?.kind !== 'strength') continue;
+    const v: Partial<Record<Muscle, number>> = {};
+    for (const e of l.data.exercises) for (const m of EX[e.id]?.primary ?? []) v[m] = (v[m] ?? 0) + e.sets.length;
+    const f = famSets((m) => v[m] ?? 0);
+    for (const k of Object.keys(f) as (keyof typeof FAMILY)[]) if (f[k] >= 3) exposures[k]++;
+  }
+  const left = Math.max(1, days - thisWeek.length);
   let best = program.sessions[0], bestScore = -Infinity;
   for (const tpl of program.sessions) {
     let need = 0, sore = 0;
+    const give: Partial<Record<Muscle, number>> = {};
     for (const slot of tpl.slots) {
-      for (const m of EX[slot.ex]?.primary ?? []) {
-        if (!(m in week)) continue;
-        need += Math.min(slot.sets, Math.max(0, goal - week[m as Muscle]));
-        if (tired.has(m as Muscle)) sore += slot.sets;
+      const ex = EX[slot.ex];
+      if (!ex) continue;
+      for (const [list, k] of [[ex.primary, 1], [ex.secondary, 0.5]] as const) {
+        for (const m of list) {
+          const w = PICK_WEIGHT[m] ?? 0.3;
+          const sets = slot.sets * k;
+          give[m] = (give[m] ?? 0) + sets;
+          if (m in week) need += w * Math.min(sets, Math.max(0, goal - week[m as Muscle]));
+          if (k === 1 && tired.has(m)) sore += w * sets;
+        }
       }
     }
+    const f = famSets((m) => give[m] ?? 0);
+    let freq = 0, covers = 0;
+    for (const k of Object.keys(f) as (keyof typeof FAMILY)[]) {
+      if (f[k] >= 3) { covers++; if (exposures[k] < 2) freq += 4 * (2 - exposures[k]) / left; }
+    }
     const k = recent.indexOf(tpl.type);
-    const score = need - 1.5 * sore - (k === -1 ? 0 : (4 - k) * 6) + Math.min(lastIdx(tpl.type), 20) * 0.3;
+    const score = need + freq + (left === 1 ? 3 * covers : 0) - 3 * sore - (k === -1 ? 0 : (4 - k) * 6) + Math.min(lastIdx(tpl.type), 20) * 0.3;
     if (score > bestScore) { bestScore = score; best = tpl; }
   }
   return { tpl: best, index: gym.length };
