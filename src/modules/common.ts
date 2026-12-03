@@ -136,3 +136,19 @@ export function gymProgramFor(days: number, places: Profile['places'], equip: Pr
 export function weeklySplit(profile: Profile, _gymPerWeek: number, runPerWeek: number): { gym: number; run: number } {
   return { gym: gymDaysOf(profile), run: runPerWeek };
 }
+
+/**
+ * Does the week fit? Hard sessions = gym days + the running programme's hard runs (intervals/tempo and the
+ * long run). With at most two hard days in a row, a week holds five; and one session a day at most seven.
+ * Returns a warning, or null when it fits.
+ */
+export function weekFit(profile: Profile): string | null {
+  const gym = gymDaysOf(profile);
+  const runs = runsPerWeekOf(profile);
+  const id = runProgramId(profile);
+  const hardRuns = ['5k', '10k', '15k', '20k'].includes(id) ? 2 : 0;
+  const hard = gym + hardRuns;
+  if (gym + runs > 7) return `${gym + runs} pass på 7 dagar går inte – räkna med att några får vänta varje vecka. Välj färre gympass eller ett löpprogram med färre pass.`;
+  if (hard > 5) return `${hard} hårda pass i veckan (${gym} gym${hardRuns ? ` och ${hardRuns} hårda löppass` : ''}) ryms inte med högst två hårda dagar i rad – det går fem. Räkna med att ett pass i veckan får vänta, eller välj ett gympass färre.`;
+  return null;
+}

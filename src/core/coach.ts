@@ -187,6 +187,12 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   // safety rule (blocked), your day form (sick, or tired for hard sessions) or a finished pillar changes it.
   const keep = !dayDone ? ok.findIndex((x) => committed.has(x.s.module) && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0)) : -1;
   if (keep > 0) ok.unshift(...ok.splice(keep, 1));
+  // Gym and running first: mobility is short and fits as an add-on before or after, so it is the main
+  // suggestion only when neither gym nor running is needed and allowed today.
+  if (!dayDone && !offDay && ok[0] && ok[0].s.module === 'mobility') {
+    const main = ok.findIndex((x) => (x.s.module === 'gym' || x.s.module === 'run') && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0));
+    if (main > 0) ok.unshift(...ok.splice(main, 1));
+  }
   const blockedNotes = [...new Set(scored.filter((x) => x.blocked && x.blocked !== 'lugn dag').map((x) => x.blocked!))];
   for (const b of blockedNotes) {
     // Blocks caused by today's own session are already covered by the note above.
