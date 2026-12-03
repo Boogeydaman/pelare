@@ -33,7 +33,8 @@ jobs:
           npx vite build --mode android --outDir dist-app
           mkdir -p dist/app
           (cd dist-app && zip -qr "../dist/app/pelare-$VITE_BUNDLE_VERSION.zip" .)
-          echo "{\"version\":\"$VITE_BUNDLE_VERSION\",\"url\":\"https://boogeydaman.github.io/pelare/app/pelare-$VITE_BUNDLE_VERSION.zip\"}" > dist/app/update.json
+          SUM=$(sha256sum "dist/app/pelare-$VITE_BUNDLE_VERSION.zip" | cut -d' ' -f1)
+          echo "{\"version\":\"$VITE_BUNDLE_VERSION\",\"url\":\"https://boogeydaman.github.io/pelare/app/pelare-$VITE_BUNDLE_VERSION.zip\",\"checksum\":\"$SUM\"}" > dist/app/update.json
           cat dist/app/update.json
           ls -la dist/app
       - uses: actions/upload-pages-artifact@v3

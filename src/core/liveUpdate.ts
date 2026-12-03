@@ -39,7 +39,7 @@ export async function startLiveUpdates() {
     try {
       const res = await fetch(`${URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) { status(`kunde inte kolla efter ny version (${res.status})`); return; }
-      const { version, url } = (await res.json()) as { version?: string; url?: string };
+      const { version, url, checksum } = (await res.json()) as { version?: string; url?: string; checksum?: string };
       if (!version || !url || Number(version) <= BUNDLE_VERSION) { status('senaste versionen'); return; }
       // Already downloaded (e.g. waiting for a restart)? Then just make sure it is next.
       const { bundles } = await CapacitorUpdater.list();
@@ -48,7 +48,7 @@ export async function startLiveUpdates() {
       // start), instead of waiting until the app is left again.
       if (have && first && !midSession()) { status('byter till ny version'); await CapacitorUpdater.set({ id: have.id }); return; }
       if (!have) status('hämtar ny version…');
-      const bundle = have ?? await CapacitorUpdater.download({ url, version });
+      const bundle = have ?? await CapacitorUpdater.download({ url, version, checksum });
       await CapacitorUpdater.next({ id: bundle.id });
       ready = bundle.id;
       status('ny version hämtad – används när du lämnar appen');
@@ -73,12 +73,12 @@ export async function updateNow(onStatus: (text: string) => void): Promise<strin
     onStatus('Kollar efter ny version…');
     const res = await fetch(`${URL}?t=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) return `Kunde inte nå servern (${res.status}).`;
-    const { version, url } = (await res.json()) as { version?: string; url?: string };
+    const { version, url, checksum } = (await res.json()) as { version?: string; url?: string; checksum?: string };
     if (!version || !url || Number(version) <= BUNDLE_VERSION) return 'Du har redan den senaste versionen.';
     const { bundles } = await CapacitorUpdater.list();
     const have = bundles.find((b) => b.version === version && b.status === 'success');
     onStatus(have ? 'Byter version…' : 'Hämtar ny version…');
-    const bundle = have ?? await CapacitorUpdater.download({ url, version });
+    const bundle = have ?? await CapacitorUpdater.download({ url, version, checksum });
     status('byter till ny version');
     await CapacitorUpdater.set({ id: bundle.id }); // reloads the app
     return '';
