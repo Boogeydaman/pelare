@@ -346,6 +346,25 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   const week = weekVolume(ctx);
   const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+
+  // Time left over and the week behind: a 4th set on the big lifts (3–4 sets on the main compound lifts is
+  // the usual hypertrophy prescription, e.g. Nippard, Israetel), as long as the muscle is still under the
+  // weekly target after this session and under the per-session cap. Not when tired, back after a break,
+  // in a deload week or in the hip rehab. More time now gives more work, not only less.
+  const extra: string[] = [];
+  if (!deload && gymGap < 10 && ctx.checkin.feeling !== 'trott' && ctx.checkin.feeling !== 'sjuk' && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core')) {
+    const session = (m: Muscle) => items.reduce((a, i) => a + ((EX[i.id]?.primary ?? []).includes(m) ? i.sets : 0), 0);
+    for (const it of items) {
+      const ex = EX[it.id];
+      if (!ex?.compound || it.unit === 'sek' || it.sets >= 4 || it.sets < 3) continue;
+      const behind = ex.primary.some((m) => week[m] !== undefined && week[m] + session(m) < goal);
+      if (!behind || ex.primary.some((m) => session(m) + 1 > SESSION_CAP)) continue;
+      it.sets++;
+      if (estimateMinutes(items) > limit) { it.sets--; continue; }
+      extra.push(it.name);
+    }
+  }
+
   const hit = [...new Set(items.flatMap((i) => EX[i.id]?.primary ?? []))];
   const low = hit.filter((m) => week[m] < goal).sort((a, b) => week[a] - week[b]).slice(0, 2);
   const tired = notRecovered(ctx).filter((m) => hit.includes(m));
@@ -355,6 +374,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     ...(opts.reasons ?? []),
     ...(low.length ? [`${low.map((m) => MUSCLE_NAME[m]).join(' och ')}: ${low.map((m) => fmtKg(week[m])).join(' och ')} av ${goal} set den här veckan.`] : []),
     ...progress,
+    ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och veckans set ligger efter målet.`] : []),
     ...(swapped.length ? [`Anpassat ${place === 'travel' ? 'utan utrustning' : place === 'home' ? 'för hemma' : 'för gymmet'}: ${swapped.slice(0, 3).join(', ').toLowerCase()} i stället för programmets övningar. Passet räknas i programmet som vanligt.`] : []),
     ...(tired.length >= 2 ? [`${tired.slice(0, 2).map((m) => MUSCLE_NAME[m]).join(' och ')} tränades hårt nyss – vänta gärna en dag.`] : []),
   ];
