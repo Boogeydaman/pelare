@@ -432,7 +432,7 @@ describe('Rullande väljer efter veckans luckor', () => {
 
 describe('Fjärde set när tiden räcker', () => {
   const profile4 = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
-    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-02T10:00:00' } }, createdAt: '2026-11-01' } as Profile;
+    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-02T10:00:00' } }, createdAt: '2026-11-01' } as unknown as Profile;
   const ctx4 = (minutes: number, feeling: 'okej' | 'trott' = 'okej'): ModuleCtx => ({ profile: profile4, logs: [], tests: [], now: new Date('2026-12-04T17:00:00'), checkin: { date: '2026-12-04', feeling, minutes, place: 'gym' } });
   const sets = (c: ModuleCtx) => { const p = build(c, PROGRAM_BY_ID.rolling.sessions[0]); return p.content.kind === 'strength' ? p.content.items.map((i) => i.sets) : []; };
   it('90 minuter och veckan ligger efter: basövningarna får 4 set, aldrig fler', () => {
