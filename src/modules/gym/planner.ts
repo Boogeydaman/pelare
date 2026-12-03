@@ -454,30 +454,45 @@ export function rollingNext(ctx: ModuleCtx, program: GymProgram): { tpl: Session
     for (const k of Object.keys(f) as (keyof typeof FAMILY)[]) if (f[k] >= 3) exposures[k]++;
   }
   const left = Math.max(1, days - thisWeek.length);
-  let best = program.sessions[0], bestScore = -Infinity;
-  for (const tpl of program.sessions) {
+  // Recovery is a requirement, not a trade-off: only sessions that put (close to) the least work on big
+  // muscles that are not recovered are considered; among them, the week's gaps decide.
+  const BIG: Muscle[] = ['chest', 'lats', 'upper_back', 'quads', 'hamstrings', 'glutes'];
+  const soreBig = (tpl: SessionTemplate) => tpl.slots.reduce((a, sl) => a + (EX[sl.ex]?.primary ?? []).filter((m) => BIG.includes(m) && tired.has(m)).length * sl.sets, 0);
+  const minSore = Math.min(...program.sessions.map(soreBig));
+  const pool = program.sessions.filter((t) => soreBig(t) <= minSore + 2);
+  let best = pool[0] ?? program.sessions[0], bestScore = -Infinity;
+  for (const tpl of pool) {
     let need = 0, sore = 0;
-    const give: Partial<Record<Muscle, number>> = {};
+    const give: Partial<Record<Muscle, number>> = {}; // primary + half the secondary sets
     for (const slot of tpl.slots) {
       const ex = EX[slot.ex];
       if (!ex) continue;
-      for (const [list, k] of [[ex.primary, 1], [ex.secondary, 0.5]] as const) {
-        for (const m of list) {
-          const w = PICK_WEIGHT[m] ?? 0.3;
-          const sets = slot.sets * k;
-          give[m] = (give[m] ?? 0) + sets;
-          if (m in week) need += w * Math.min(sets, Math.max(0, goal - week[m as Muscle]));
-          if (k === 1 && tired.has(m)) sore += w * sets;
-        }
-      }
+      for (const m of ex.primary) { give[m] = (give[m] ?? 0) + slot.sets; if (tired.has(m)) sore += (PICK_WEIGHT[m] ?? 0.3) * slot.sets; }
+      for (const m of ex.secondary) give[m] = (give[m] ?? 0) + slot.sets * 0.5;
+    }
+    // Fair share: what a muscle still lacks this week, split over the sessions left. Sets up to the share
+    // count fully, sets beyond it (up to what is lacking) a third – so sessions that fill many muscles a
+    // fair amount win over sessions that fill one muscle far more than this session needs to.
+    for (const [m, sets] of Object.entries(give) as [Muscle, number][]) {
+      if (!(m in week)) continue;
+      const lack = Math.max(0, goal - week[m]);
+      const share = lack / left;
+      need += (PICK_WEIGHT[m] ?? 0.3) * (Math.min(sets, share) + Math.max(0, Math.min(sets, lack) - share) / 3);
+      // Past ~20 hard sets a week more does little: sessions that would push a muscle beyond it lose points.
+      need -= (PICK_WEIGHT[m] ?? 0.3) * Math.max(0, week[m] + sets - 20);
     }
     const f = famSets((m) => give[m] ?? 0);
     let freq = 0, covers = 0;
     for (const k of Object.keys(f) as (keyof typeof FAMILY)[]) {
-      if (f[k] >= 3) { covers++; if (exposures[k] < 2) freq += 4 * (2 - exposures[k]) / left; }
+      if (f[k] >= 3) { covers++; if (exposures[k] < 2) freq += 6 * (2 - exposures[k]) / left; }
     }
     const k = recent.indexOf(tpl.type);
-    const score = need + freq + (left === 1 ? 3 * covers : 0) - 3 * sore - (k === -1 ? 0 : (4 - k) * 6) + Math.min(lastIdx(tpl.type), 20) * 0.3;
+    // The week's last session: cover the families that still lack their second session, not just one.
+    const lacking = (Object.keys(f) as (keyof typeof FAMILY)[]).filter((k2) => exposures[k2] < 2 && f[k2] >= 3).length;
+    // 4+ gym days: sessions often fall on consecutive days, so split sessions (one or two families) work
+    // better – a full-body session leaves nothing recovered for tomorrow. 2–3 days: full body is best.
+    const split = days >= 4 ? (covers >= 3 ? -12 : 0) : (covers >= 3 ? 3 : 0);
+    const score = need + freq + split + (left === 1 ? 8 * lacking : 0) - 3 * sore - (k === 0 ? 12 : k === 1 ? 5 : 0) + Math.min(lastIdx(tpl.type), 20) * 0.1;
     if (score > bestScore) { bestScore = score; best = tpl; }
   }
   return { tpl: best, index: gym.length };
