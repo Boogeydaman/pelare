@@ -1,9 +1,10 @@
 // Gym planner: picks exercises for the place, sets loads with double progression,
 // climbs bodyweight ladders and tracks weekly volume per muscle.
-import { fmtDate, weekStart } from '../../core/format';
+import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import type { ExerciseResult, Goals, PlannedSession, Profile, SessionLog, StrengthItem } from '../../core/types';
 import type { ModuleCtx } from '../types';
 import { gymDaysOf } from '../common';
+import { plannedFor } from '../../core/plan';
 import { hipTemplate } from './hip';
 import { EX, MUSCLES, MUSCLE_NAME, type Exercise, type Muscle, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID, type GymProgram, type SessionTemplate, type Slot } from './programs';
@@ -416,6 +417,16 @@ export function similar(id: string, eq: Set<Need>): Exercise[] {
  * Score = sets on muscles still under the weekly target, minus muscles that are not recovered,
  * minus sessions done recently (so the mix keeps rotating), plus a little for the longest-unused.
  */
+const gymDoneToday = (ctx: ModuleCtx) => ctx.logs.some((l) => l.module === 'gym' && !l.type.startsWith('core') && isSameDay(l.startedAt, ctx.now));
+/** 17:00 on the next day the week plan has gym (up to a week ahead), otherwise tomorrow. */
+function nextGymDay(now: Date): Date {
+  for (let d = 1; d <= 7; d++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, 17);
+    if (plannedFor(day)?.includes('gym')) return day;
+  }
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 17);
+}
+
 /** How much each muscle weighs when choosing the next session: big muscles first; small ones get work from the compound lifts too. */
 const PICK_WEIGHT: Record<Muscle, number> = {
   chest: 1, lats: 1, upper_back: 1, quads: 1, hamstrings: 1, glutes: 0.8, side_delt: 0.7,
@@ -433,7 +444,13 @@ const FAMILY: Record<'press' | 'drag' | 'ben', Muscle[]> = {
  * several families. Strong penalty for muscles that are not recovered (trained hard in the last ~44 h)
  * and for sessions done lately.
  */
-export function rollingNext(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
+export function rollingNext(ctx0: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
+  // Gym already done today: the next session is not today, so choose it for the next gym day in the week
+  // plan (or tomorrow) – otherwise everything trained yesterday and today looks tired and the pick is just
+  // the least bad session for tonight.
+  // The same when the week plan has no gym today: then it is for the day the plan puts gym on.
+  const notToday = gymDoneToday(ctx0) || (plannedFor(ctx0.now) !== null && !plannedFor(ctx0.now)!.includes('gym'));
+  const ctx = notToday ? { ...ctx0, now: nextGymDay(ctx0.now) } : ctx0;
   const days = gymDaysOf(ctx.profile);
   const goal = weeklyTarget(ctx.profile.goals.gym, days);
   const week = weekVolume(ctx);
