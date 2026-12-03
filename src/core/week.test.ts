@@ -125,3 +125,22 @@ describe('Byta löpning mot gym', () => {
     for (let k = 1; k < runDays.length; k++) expect(runDays[k] - runDays[k - 1], runDays.join(',')).toBeGreaterThan(1);
   });
 });
+
+describe('Planen håller', () => {
+  it('tunga ben i går och planen sa gym i dag: det blir gym, inte intervaller – trots att konditionen ligger efter', () => {
+    const p = profile();
+    const legs: SessionLog = { id: 'l1', module: 'gym', type: 'ul_lower', title: 'Underkropp', startedAt: '2026-12-01T18:00:00', minutes: 60,
+      data: { kind: 'strength', exercises: [{ id: 'squat', name: 'K', sets: [{ kg: 100, reps: 5 }, { kg: 100, reps: 5 }, { kg: 100, reps: 5 }] }, { id: 'rdl', name: 'R', sets: [{ kg: 80, reps: 8 }, { kg: 80, reps: 8 }, { kg: 80, reps: 8 }] }] } };
+    const wed = { ...ctx(at('2026-12-02T19:00:00'), [legs], p), plannedToday: ['gym'] };
+    expect(coach(wed, MODULE_LIST).primary.module).toBe('gym');
+    // without a plan from yesterday the coach decides freely as before
+    const free = coach(ctx(at('2026-12-02T19:00:00'), [legs], p), MODULE_LIST).primary.module;
+    expect(['gym', 'run', 'mobility']).toContain(free);
+  });
+
+  it('säkerhetsregler och dagsform går före planen', () => {
+    const p = profile();
+    const sick = { ...ctx(at('2026-12-02T09:00:00'), [], p, 'sjuk'), plannedToday: ['gym'] };
+    expect(coach(sick, MODULE_LIST).primary.module).not.toBe('gym');
+  });
+});

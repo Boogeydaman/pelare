@@ -142,6 +142,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   const runLeft = runW ? Math.max(0, runW.target - runW.done) : 0;
   const runTight = runLeft > 0 && runLeft * 2 - 1 >= daysLeft;
   const dayDone = doneToday.length > 0;
+  const committed = new Set(ctx.plannedToday ?? []);
   if (offDay && mainLeft > 0) notes.push({ text: 'I dag är ingen av dina valda träningsdagar. Veckans pass ryms ändå på dem, så i dag blir det lugnare.' });
 
   type Scored = { s: PlannedSession; score: number; blocked?: string };
@@ -182,6 +183,10 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   scored.push({ s: { ...REST, minutes: Math.min(REST.minutes, checkin.minutes) }, score: 0.05 + (tired ? 0.5 : 0) + (streak >= 2 ? 0.35 : 0) + (hardToday ? 0.3 : 0) + (allMet ? 0.3 : 0) });
 
   const ok = scored.filter((x) => !x.blocked).sort((a, b) => b.score - a.score);
+  // Keep to the plan you were shown yesterday: a plan you can rely on beats small score differences. Only a
+  // safety rule (blocked), your day form (sick, or tired for hard sessions) or a finished pillar changes it.
+  const keep = !dayDone ? ok.findIndex((x) => committed.has(x.s.module) && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0)) : -1;
+  if (keep > 0) ok.unshift(...ok.splice(keep, 1));
   const blockedNotes = [...new Set(scored.filter((x) => x.blocked && x.blocked !== 'lugn dag').map((x) => x.blocked!))];
   for (const b of blockedNotes) {
     // Blocks caused by today's own session are already covered by the note above.

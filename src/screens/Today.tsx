@@ -7,6 +7,7 @@ import { useCtx } from '../core/ctx';
 import { removeSampleData, saveCheckin, saveSession, uid, useActive } from '../core/db';
 import { fmtDayLong, isSameDay } from '../core/format';
 import { useStart } from '../core/start';
+import { plannedFor, rememberPlan } from '../core/plan';
 import type { CheckIn, Feeling, ModuleId, PlannedSession, SessionLog } from '../core/types';
 import { MODULE_LIST } from '../modules/registry';
 import { RUN_ABOUT } from '../modules/run';
@@ -431,29 +432,11 @@ function Quote({ now }: { now: Date }) {
 
 // ---------------------------------------------------------------- Why the plan changed since yesterday
 
-const PLAN_KEY = 'pelare.plan';
-const dk = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 const NAME: Record<string, string> = { gym: 'gym', run: 'löpning' };
 
-/** What the week plan said about the coming days, saved each day – so today can be compared with yesterday's plan. */
-export function rememberPlan(plan: WeekPlan, now: Date) {
-  try {
-    const old = JSON.parse(localStorage.getItem(PLAN_KEY) ?? '{}') as Record<string, string[]>;
-    const keep = Object.fromEntries(Object.entries(old).filter(([k]) => {
-      const [y, m, d] = k.split('-').map(Number);
-      return new Date(y, m - 1, d).getTime() >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    }));
-    for (const d of plan.days) if (!d.past && !d.today) keep[dk(d.date)] = d.planned;
-    localStorage.setItem(PLAN_KEY, JSON.stringify(keep));
-  } catch { /* ignore */ }
-}
-export function plannedEarlier(now: Date): string[] | null {
-  try { return (JSON.parse(localStorage.getItem(PLAN_KEY) ?? '{}') as Record<string, string[]>)[dk(now)] ?? null; } catch { return null; }
-}
-
 function PlanChanged({ plan, today, main, now }: { plan: WeekPlan; today: TodayView; main: PlannedSession; now: Date }) {
-  const [before] = useState(() => plannedEarlier(now));
-  useEffect(() => { rememberPlan(plan, now); }, [plan, now]);
+  const [before] = useState(() => plannedFor(now));
+  useEffect(() => { rememberPlan(plan.days, now); }, [plan, now]);
   if (!before?.length || today.doneToday.length || before.includes(main.module)) return null;
   const was = before.map((m) => NAME[m] ?? m).join(' och ');
   const now2 = main.module === 'rest' ? 'vila' : main.module === 'mobility' ? 'rörlighet' : main.title.toLowerCase();

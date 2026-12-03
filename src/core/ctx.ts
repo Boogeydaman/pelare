@@ -3,6 +3,7 @@ import type { ModuleCtx } from '../modules/types';
 import { useCheckin, useCustomExercises, useProfile, useRecentCheckins, useSessions, useTests } from './db';
 import { registerCustom } from '../modules/gym/custom';
 import type { CheckIn } from './types';
+import { plannedFor } from './plan';
 
 export const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -43,7 +44,7 @@ export function CtxProvider({ children }: { children: ReactNode }) {
     // New day: start from the time and place used last time (not the feeling – that is today's).
     const lastUsed = [...recent].sort((a, b) => b.date.localeCompare(a.date))[0];
     const checkin: CheckIn = stored ?? { date: key, feeling: 'okej', minutes: lastUsed?.minutes ?? 45, place: lastUsed?.place ?? profile.places[0] };
-    return { profile, logs, tests, checkin, now: new Date(minute * 60_000), recentCheckins: recent, checkinSet: !!stored };
+    return { profile, logs, tests, checkin, now: new Date(minute * 60_000), recentCheckins: recent, checkinSet: !!stored, plannedToday: plannedFor(new Date(minute * 60_000)) ?? undefined };
   }, [profile, logs, tests, stored, key, recent, minute, custom]);
   return createElement(Ctx.Provider, { value }, children);
 }

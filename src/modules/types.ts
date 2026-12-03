@@ -16,6 +16,8 @@ export interface ModuleCtx {
   recentCheckins?: CheckIn[];
   /** Today's day form was set by you (not the defaults) – otherwise the app asks before a session. */
   checkinSet?: boolean;
+  /** What the week plan said for today when it was made on an earlier day (gym/run) – the coach keeps to it. */
+  plannedToday?: string[];
 }
 
 export interface PlayerProps {
