@@ -11,6 +11,10 @@ const URL = 'https://boogeydaman.github.io/pelare/app/update.json';
 export const BUNDLE_VERSION = Number(import.meta.env.VITE_BUNDLE_VERSION ?? 0) || 0;
 
 let busy = false;
+const STATUS = 'pelare.update.status';
+/** What the updater did last (shown under the version in Settings, so a failed update can be seen). */
+const status = (text: string) => { try { localStorage.setItem(STATUS, `${new Date().toLocaleTimeString('sv-SE').slice(0, 5)} ${text}`); } catch { /* ignore */ } };
+export const updateStatus = () => { try { return localStorage.getItem(STATUS) ?? ''; } catch { return ''; } };
 /** A downloaded bundle waiting to be used. */
 let ready: string | null = null;
 /** Mid-session (a player open or a gym session saved to resume): never swap the app under it. */
@@ -34,25 +38,26 @@ export async function startLiveUpdates() {
     started = true;
     try {
       const res = await fetch(`${URL}?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) { status(`kunde inte kolla efter ny version (${res.status})`); return; }
       const { version, url } = (await res.json()) as { version?: string; url?: string };
-      if (!version || !url || Number(version) <= BUNDLE_VERSION) return;
+      if (!version || !url || Number(version) <= BUNDLE_VERSION) { status('senaste versionen'); return; }
       // Already downloaded (e.g. waiting for a restart)? Then just make sure it is next.
       const { bundles } = await CapacitorUpdater.list();
       const have = bundles.find((b) => b.version === version && b.status === 'success');
       // Downloaded on an earlier visit and the app has just started: switch at once (a quick reload at
       // start), instead of waiting until the app is left again.
-      if (have && first && !midSession()) { await CapacitorUpdater.set({ id: have.id }); return; }
+      if (have && first && !midSession()) { status('byter till ny version'); await CapacitorUpdater.set({ id: have.id }); return; }
+      if (!have) status('hämtar ny version…');
       const bundle = have ?? await CapacitorUpdater.download({ url, version });
       await CapacitorUpdater.next({ id: bundle.id });
       ready = bundle.id;
-      try { localStorage.setItem('pelare.update.ready', version); } catch { /* ignore */ }
-    } catch { /* offline or a bad file: try again next time */ } finally { busy = false; }
+      status('ny version hämtad – används när du lämnar appen');
+    } catch (e) { status(`fel: ${e instanceof Error ? e.message : String(e)}`.slice(0, 160)); /* try again next time */ } finally { busy = false; }
   };
   check();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { check(); return; }
     // Out of sight: switch to the new bundle now, so the next look at the app already shows it.
-    if (ready && !midSession()) CapacitorUpdater.set({ id: ready }).catch(() => { /* next start then */ });
+    if (ready && !midSession()) CapacitorUpdater.set({ id: ready }).catch((e) => status(`fel vid byte: ${String(e?.message ?? e)}`.slice(0, 160)));
   });
 }
