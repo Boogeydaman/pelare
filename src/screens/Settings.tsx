@@ -72,7 +72,7 @@ export function Settings() {
             <div className="pt-3">
               <button type="button" disabled={!!updating} onClick={async () => { const r = await updateNow(setUpdating); setUpdating(''); setUpMsg(r); }}
                 className="w-full rounded-xl border border-rule py-3 text-[15px] font-medium text-ink disabled:opacity-60">
-                {updating || 'Uppdatera nu'}
+                {updating || 'Sök efter ny version'}
               </button>
               {upMsg && <p className="pt-2 text-[14px]" role="status">{upMsg}</p>}
               {updateStatus() && <p className="pt-2 text-[12px] text-ink2">Senast: {updateStatus()}</p>}
