@@ -27,6 +27,7 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm test
+      - run: echo "VITE_BUNDLE_VERSION=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - run: npm run build:android
       - name: Signera och bygg
         env:

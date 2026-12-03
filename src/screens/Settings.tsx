@@ -1,3 +1,5 @@
+import { BUNDLE_VERSION } from '../core/liveUpdate';
+import { NATIVE } from '../core/native';
 import { useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { exportAll, importAll, removeSampleData, resetAll, saveProfile } from '../core/db';
@@ -63,7 +65,7 @@ export function Settings() {
         <Section title="App">
           <div className="border-t border-rule pt-4"><InstallCard dismissible={false} /></div>
           <p className="pt-3 text-[14px] text-ink2">Redan installerad? Då syns inget här. Din data ligger i telefonens lagring och skickas aldrig någonstans.</p>
-          <p className="num pt-2 text-[14px] text-ink2">Version {__APP_VERSION__}</p>
+          <p className="num pt-2 text-[14px] text-ink2">Version {__APP_VERSION__}{NATIVE ? (BUNDLE_VERSION ? ' · uppdateras automatiskt' : ' · lokal version') : ''}</p>
         </Section>
 
         <Section title="Träning efter höftprotes">
