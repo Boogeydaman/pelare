@@ -1,4 +1,4 @@
-import { BUNDLE_VERSION, updateStatus } from '../core/liveUpdate';
+import { BUNDLE_VERSION, updateNow, updateStatus } from '../core/liveUpdate';
 import { NATIVE } from '../core/native';
 import { useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -30,6 +30,8 @@ export function Settings() {
   const loc = useLocation();
   const [edit, setEdit] = useState<Edit>(loc.hash === '#dagar' ? 'weekdays' : null);
   const [msg, setMsg] = useState('');
+  const [updating, setUpdating] = useState('');
+  const [upMsg, setUpMsg] = useState('');
   const file = useRef<HTMLInputElement>(null);
   if (!ctx) return null;
   const p = ctx.profile;
@@ -66,7 +68,16 @@ export function Settings() {
           <div className="border-t border-rule pt-4"><InstallCard dismissible={false} /></div>
           <p className="pt-3 text-[14px] text-ink2">Redan installerad? Då syns inget här. Din data ligger i telefonens lagring och skickas aldrig någonstans.</p>
           <p className="num pt-2 text-[14px] text-ink2">Version {__APP_VERSION__}{NATIVE ? (BUNDLE_VERSION ? ' · uppdateras automatiskt' : ' · lokal version') : ''}</p>
-          {NATIVE && updateStatus() && <p className="text-[12px] text-ink3">Uppdatering: {updateStatus()}</p>}
+          {NATIVE && BUNDLE_VERSION > 0 && (
+            <div className="pt-3">
+              <button type="button" disabled={!!updating} onClick={async () => { const r = await updateNow(setUpdating); setUpdating(''); setUpMsg(r); }}
+                className="w-full rounded-xl border border-rule py-3 text-[15px] font-medium text-ink disabled:opacity-60">
+                {updating || 'Uppdatera nu'}
+              </button>
+              {upMsg && <p className="pt-2 text-[14px]" role="status">{upMsg}</p>}
+              {updateStatus() && <p className="pt-2 text-[12px] text-ink2">Senast: {updateStatus()}</p>}
+            </div>
+          )}
         </Section>
 
         <Section title="Träning efter höftprotes">

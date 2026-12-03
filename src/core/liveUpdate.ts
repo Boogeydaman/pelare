@@ -61,3 +61,30 @@ export async function startLiveUpdates() {
     if (ready && !midSession()) CapacitorUpdater.set({ id: ready }).catch((e) => status(`fel vid byte: ${String(e?.message ?? e)}`.slice(0, 160)));
   });
 }
+
+/**
+ * "Uppdatera nu" in Settings: check, download and switch to the newest version right away (the app reloads).
+ * Returns a message when there is nothing to switch to or something failed.
+ */
+export async function updateNow(onStatus: (text: string) => void): Promise<string> {
+  if (!NATIVE) return 'Bara i Android-appen.';
+  const { CapacitorUpdater } = await import('@capgo/capacitor-updater');
+  try {
+    onStatus('Kollar efter ny version…');
+    const res = await fetch(`${URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return `Kunde inte nå servern (${res.status}).`;
+    const { version, url } = (await res.json()) as { version?: string; url?: string };
+    if (!version || !url || Number(version) <= BUNDLE_VERSION) return 'Du har redan den senaste versionen.';
+    const { bundles } = await CapacitorUpdater.list();
+    const have = bundles.find((b) => b.version === version && b.status === 'success');
+    onStatus(have ? 'Byter version…' : 'Hämtar ny version…');
+    const bundle = have ?? await CapacitorUpdater.download({ url, version });
+    status('byter till ny version');
+    await CapacitorUpdater.set({ id: bundle.id }); // reloads the app
+    return '';
+  } catch (e) {
+    const m = `fel: ${e instanceof Error ? e.message : String(e)}`.slice(0, 160);
+    status(m);
+    return `Det gick inte: ${m}`;
+  }
+}
