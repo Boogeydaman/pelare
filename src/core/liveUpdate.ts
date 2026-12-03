@@ -26,9 +26,12 @@ export async function startLiveUpdates() {
     const { bundles } = await CapacitorUpdater.list();
     for (const b of bundles) if (Number(b.version) < BUNDLE_VERSION) await CapacitorUpdater.delete({ id: b.id });
   } catch { /* ignore */ }
+  let started = false;
   const check = async () => {
     if (busy || !navigator.onLine) return;
     busy = true;
+    const first = !started;
+    started = true;
     try {
       const res = await fetch(`${URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return;
@@ -37,6 +40,9 @@ export async function startLiveUpdates() {
       // Already downloaded (e.g. waiting for a restart)? Then just make sure it is next.
       const { bundles } = await CapacitorUpdater.list();
       const have = bundles.find((b) => b.version === version && b.status === 'success');
+      // Downloaded on an earlier visit and the app has just started: switch at once (a quick reload at
+      // start), instead of waiting until the app is left again.
+      if (have && first && !midSession()) { await CapacitorUpdater.set({ id: have.id }); return; }
       const bundle = have ?? await CapacitorUpdater.download({ url, version });
       await CapacitorUpdater.next({ id: bundle.id });
       ready = bundle.id;
