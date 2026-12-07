@@ -7,7 +7,7 @@ import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from '.
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
-import { HARD_TYPES, STAGES, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
+import { HARD_TYPES, STAGES, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
 import { fmtPaceS } from './pace';
 
 const PROGRAMS: ProgramOption[] = [
@@ -128,6 +128,7 @@ export const run: TrainingModule = {
         thisWeek: titles.map((title, k) => ({ title, done: k < slotsOf(dw.week).length - dw.left.length, about: aboutTitle(title) })),
         why: RUN_WHY.distance,
         milestones: marks.map((m) => { const l = plan.weeks[m - 1].long; return { label: l === 'test' ? `${plan.km} km` : `${l} min`, done: dw.index + 1 > m }; }),
+        ahead: ahead(ctx),
       };
     }
     if (p.id in DISTANCE && programWeek(ctx.profile, ctx.now) >= DISTANCE[p.id as DistanceId].weeks.length) {
@@ -142,6 +143,7 @@ export const run: TrainingModule = {
       milestones: p.id === 'start'
         ? [5, 10, 15, 20].map((n) => ({ label: `${STAGES[n - 1].run} min`, done: st === 'done' || st >= n }))
         : [{ label: 'Bas', done: week > 2 }, { label: 'Volym', done: week > 4 }, { label: 'Fart', done: week > 6 }, { label: 'Test', done: week >= p.weeks }],
+      ahead: ahead(ctx),
     };
   },
 

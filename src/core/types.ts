@@ -165,6 +165,8 @@ export interface ProgramView {
   thisWeek: { title: string; done: boolean; about?: string }[]; // about: what the session is and why
   milestones: Milestone[];
   why?: string; // why the week is built the way it is
+  /** The weeks after this one, as the programme plans them (running): label, sessions, an optional note. */
+  ahead?: { label: string; sessions: string[]; note?: string }[];
 }
 
 export interface LibraryItem {

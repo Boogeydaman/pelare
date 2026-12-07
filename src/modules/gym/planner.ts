@@ -559,3 +559,57 @@ function rollingPick(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplat
   }
   return { tpl: best, index: gym.length, sore: soreBig(best) };
 }
+
+// ---------------------------------------------------------------- Extra time at the end of a session
+
+/** Muscles the extra exercises can fill (abs and front delts get plenty from other work). */
+const EXTRA_MUSCLES: Muscle[] = ['chest', 'lats', 'upper_back', 'quads', 'hamstrings', 'glutes', 'side_delt', 'rear_delt', 'biceps', 'triceps', 'calves'];
+
+export interface Extra { items: StrengthItem[]; why: string[] }
+
+/**
+ * "Har du extra tid?" at the end of a gym session: one exercise for about 10 minutes, two for 20. The
+ * coach fills the muscles furthest below this week's target, counting the session just done – never a
+ * muscle trained today or one still tired from the last 44 hours – with exercises from the programmes
+ * that fit today's equipment, ones you have done before first. Three sets each, as in the programmes.
+ */
+export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes: number): Extra {
+  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const week = weekVolume(ctx);
+  const trainedToday = new Set<Muscle>();
+  for (const r of today) {
+    const ex = EX[r.id];
+    if (!ex || !r.sets.length) continue;
+    ex.primary.forEach((m) => { week[m] += r.sets.length; trainedToday.add(m); });
+    ex.secondary.forEach((m) => { week[m] += r.sets.length * 0.5; });
+  }
+  const tired = new Set(notRecovered(ctx));
+  const off = (m: Muscle) => trainedToday.has(m) || tired.has(m);
+  const behind = EXTRA_MUSCLES.filter((m) => !off(m) && week[m] < goal)
+    .sort((a, b) => (goal - week[b]) * (PICK_WEIGHT[b] ?? 0.3) - (goal - week[a]) * (PICK_WEIGHT[a] ?? 0.3));
+  const eq = equipmentAt(ctx.profile, ctx.checkin.place);
+  const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((s) => s.slots.map((x) => x.ex))))]
+    .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && canDo(ex, eq) && ex.group !== 'Höftrehab' && ex.group !== 'Mage' && ex.unit !== 'sek');
+  const doneIds = new Set(today.map((r) => r.id));
+  const count = minutes >= 20 ? 2 : 1;
+  const items: StrengthItem[] = [];
+  const why: string[] = [];
+  const used = new Set<Muscle>();
+  for (const m of behind) {
+    if (items.length >= count) break;
+    if (used.has(m)) continue;
+    // An exercise for this muscle that loads nothing trained today or still tired; done before first, then
+    // the simplest (fewest main muscles – at the end of a session an isolation exercise costs the least).
+    const options = pool.filter((ex) => ex.primary[0] === m && !doneIds.has(ex.id) && !ex.primary.some(off))
+      .sort((a, b) => (history(ctx.logs, b.id).length > 0 ? 1 : 0) - (history(ctx.logs, a.id).length > 0 ? 1 : 0) || a.primary.length - b.primary.length);
+    const ex = options[0];
+    if (!ex) continue;
+    const t = target(ex, ctx.logs);
+    const item = toItem(t, { ex: ex.id, sets: 3 }, history(ctx.logs, ex.id)[0]);
+    item.restSec = item.restMin ?? item.restSec; // short on time: the lower end of the rest
+    items.push(item);
+    ex.primary.forEach((x) => used.add(x));
+    why.push(`${MUSCLE_NAME[m]}: ${fmtKg(week[m])} av ${goal} set den här veckan.`);
+  }
+  return { items, why };
+}

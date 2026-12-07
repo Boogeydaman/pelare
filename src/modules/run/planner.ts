@@ -276,3 +276,71 @@ export function walkSession(ctx: ModuleCtx): PlannedSession {
       ph < 5 ? 'Löpning och hopp väntar. Lätt jogging efter samtal med kirurgen – tre av fyra kirurger tillåter det efter 6 månader.' : 'Har din kirurg gett klartecken kan du byta till ett löpprogram under Löpning → Program.',
     ]);
 }
+
+// ---------------------------------------------------------------- The plan ahead
+
+export interface AheadWeek { label: string; sessions: string[]; note?: string }
+const QUALITY = { strides: 'Lugnt + 5 stegringar', tempo: 'Tempopass', intervals: 'Intervaller 4 × 4 min' };
+const weekLabel = (k: number, n: number, total: number) => `Vecka ${n}${total ? ` av ${total}` : ''}${k === 1 ? ' · nästa vecka' : ''}`;
+
+/**
+ * The weeks after this one, as the programme will plan them if the sessions go as planned: the same rules
+ * the coach uses week by week (walk-run steps, long runs that grow at most 10 % [19], the interval
+ * progression, the distance plans' weeks). The real sessions still follow how it actually goes.
+ */
+export function ahead(ctx: ModuleCtx): AheadWeek[] {
+  const id = runProgramId(ctx.profile);
+  if (id === 'walk') return [];
+  const out: AheadWeek[] = [];
+  if (isDistanceProgram(id)) {
+    const p = DISTANCE[id as DistanceId];
+    const from = programWeek(ctx.profile, ctx.now);
+    for (let i = from + 1; i < p.weeks.length; i++) {
+      const w = p.weeks[i];
+      const prev = p.weeks[i - 1].long;
+      const sessions = slotsOf(w).map((s) => (s === 'long' ? (w.long === 'test' ? `${p.km} km – målloppet` : `Långpass ${w.long} min`) : s === 'quality'
+        ? (w.quality === 'tempo' ? `Tempopass ${i < 4 ? 12 : i < 8 ? 15 : 20} min` : QUALITY[w.quality]) : `Lugnt ${w.easy} min`));
+      out.push({ label: weekLabel(i - from, i + 1, p.weeks.length), sessions,
+        note: w.long === 'test' ? `Veckan du springer ${p.km} km.` : typeof w.long === 'number' && typeof prev === 'number' && w.long < prev ? 'Lättare vecka – kroppen bygger upp sig inför nästa ökning.' : undefined });
+    }
+    return out;
+  }
+  if (id === 'start') {
+    const st = stage(ctx.profile, ctx.logs);
+    if (st === 'done') return [];
+    // Three walk-run sessions a week, one step each when it feels fine. This week's are left out.
+    const doneThisWeek = runs(ctx.logs).filter((l) => l.type === 'walkrun' && new Date(l.startedAt) >= weekStart(ctx.now)).length;
+    let s = st + Math.max(0, 3 - doneThisWeek);
+    for (let k = 1; s < STAGES.length; k++) {
+      const steps = STAGES.slice(s, s + 3);
+      out.push({ label: k === 1 ? 'Nästa vecka' : `Om ${k} veckor`, sessions: steps.map((x, j) => `Steg ${s + j + 1}: ${x.reps > 1 ? `${x.reps} × ${minText(x.run)} min löpning` : `${x.run} min utan paus`}`),
+        note: steps.some((x) => x.reps === 1) && !STAGES.slice(0, s).some((x) => x.reps === 1) ? 'Första gången du springer hela vägen utan gångpauser.' : undefined });
+      s += 3;
+    }
+    return out;
+  }
+  // Faster 5 km and Maintain: the coach's own rules, run forward week by week.
+  const weeks = id === 'maintain' ? 4 : 8;
+  const started = new Date(ctx.profile.enrollments.run?.startedAt ?? ctx.now);
+  const now = Math.min(weeks, Math.max(1, Math.floor((ctx.now.getTime() - started.getTime()) / (7 * DAY)) + 1));
+  let longest = guard(ctx.profile, ctx.logs, ctx.now).longestMin;
+  let intervalsDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
+  // This week's long run and intervals, if not done yet, come before next week.
+  const week = runs(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
+  if (id !== 'maintain') {
+    if (!week.some((l) => l.type === 'long')) longest = Math.min(Math.floor(longest * 1.1), 60);
+    if (!week.some((l) => l.type === 'intervals')) intervalsDone++;
+  }
+  for (let n = now + 1; n <= weeks; n++) {
+    const easyMin = Math.round(Math.min(Math.max(20, longest * 0.7), longest * 1.1));
+    if (id === 'maintain') { out.push({ label: weekLabel(n - now, n, weeks), sessions: [`Lugnt ${easyMin} min`, `Lugnt ${easyMin} min`] }); continue; }
+    const work = intervalsDone < 4 ? 2 : 4;
+    const next = Math.min(Math.floor(longest * 1.1), 60);
+    out.push({ label: weekLabel(n - now, n, weeks), sessions: [`Lugnt ${easyMin} min`, `Intervaller 4 × ${work} min`, `Långpass ${next - 5} min`],
+      note: intervalsDone === 4 ? 'Intervallerna blir 4 minuter långa – nu tränas farten på allvar.'
+        : n === weeks ? 'Sista veckan: testa gärna 5 km i stället för långpasset (Löpning → Test: 5 km) och se hur mycket snabbare du har blivit.' : undefined });
+    longest = next;
+    intervalsDone++;
+  }
+  return out;
+}

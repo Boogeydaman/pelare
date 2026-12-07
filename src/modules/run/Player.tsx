@@ -1,10 +1,11 @@
-import { MapPin, Pause, Play, SkipForward, Volume2 } from 'lucide-react';
+import { MapPin, Pause, Play, SkipForward, Vibrate, Volume2 } from 'lucide-react';
 import { beep, sayPace, speak, unlockAudio } from '../../shared/ui/sound';
+import { BUZZ, buzz } from '../../core/haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fmtClock, vibrate } from '../../core/format';
+import { fmtClock } from '../../core/format';
 import { NATIVE } from '../../core/native';
 import type { RunSegment } from '../../core/types';
-import { Dim, ON, OnButton, RoundButton, useHold } from '../../shared/player/parts';
+import { Dim, ON, ON_DIM, OnButton, RoundButton, useHold } from '../../shared/player/parts';
 import { useTick } from '../../shared/ui/hooks';
 import type { PlayerProps } from '../types';
 import { fmtKm, fmtPace, useGps, type GpsStatus } from './gps';
@@ -36,6 +37,8 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
   const setClock = (c: Clock) => { setClockState(c); try { localStorage.setItem(key, JSON.stringify(c)); } catch { /* ignore */ } };
   const [gpsOn, setGpsOn] = useState(() => readPref());
   const [voiceOn, setVoiceOn] = useState(() => readPref('pelare.voice'));
+  // Vibrations for the pace (instead of or with the voice): off until switched on.
+  const [buzzOn, setBuzzOn] = useState(() => { try { return localStorage.getItem('pelare.buzz') === '1'; } catch { return false; } });
   const ctx = useCtx();
   const zones = useMemo(() => (ctx ? paceZones(ctx) : null), [ctx]);
 
@@ -79,12 +82,12 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
   useEffect(() => {
     if (!started) return;
     if (idx === -1) {
-      vibrate([250, 120, 250, 120, 250]);
+      buzz(BUZZ.done);
       if (voiceOn) speak(`Passet är klart${gps.meters >= 50 ? `. ${(gps.meters / 1000).toFixed(1).replace('.', ',')} kilometer` : ''}. Bra jobbat!`);
       finish(segments.length); return;
     }
     if (idx !== lastIdx.current) {
-      vibrate([250, 120, 250]);
+      buzz(BUZZ.segment);
       lastIdx.current = idx;
       if (voiceOn) announce(idx);
     }
@@ -123,7 +126,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     return () => clearInterval(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!voiceOn || !started || paused || !zone || gps.pace === null) return;
+    if ((!voiceOn && !buzzOn) || !started || paused || !zone || gps.pace === null) return;
     if (gps.lastFix && Date.now() - gps.lastFix > 20000) return; // stale – the app was asleep
     const x = zonePosition(gps.pace, zone);
     const z = zoneState.current;
@@ -131,10 +134,10 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     const now = Date.now();
     if (status !== z.status) { z.status = status; z.since = now; return; }
     const held = now - z.since, quiet = now - z.said;
-    if (status === 'fast' && held > 20000 && quiet > 45000) { z.said = now; speak(`Lite för fort. Sakta ner till ${sayPace(zone[1])}.`); }
-    else if (status === 'slow' && held > 20000 && quiet > 45000) { z.said = now; speak(`Lite för lugnt. Öka mot ${sayPace(zone[0])}.`); }
-    else if (status === 'green' && held > 20000 && quiet > 180000) { z.said = now; speak('Bra tempo, du ligger i det gröna.'); }
-  }, [gps.pace, voiceOn, started, paused, zone?.[0], zone?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (status === 'fast' && held > 20000 && quiet > 45000) { z.said = now; if (buzzOn) buzz(BUZZ.fast); if (voiceOn) speak(`Lite för fort. Sakta ner till ${sayPace(zone[1])}.`); }
+    else if (status === 'slow' && held > 20000 && quiet > 45000) { z.said = now; if (buzzOn) buzz(BUZZ.slow); if (voiceOn) speak(`Lite för lugnt. Öka mot ${sayPace(zone[0])}.`); }
+    else if (status === 'green' && held > 20000 && quiet > 180000) { z.said = now; if (buzzOn) buzz(BUZZ.good); if (voiceOn) speak('Bra tempo, du ligger i det gröna.'); }
+  }, [gps.pace, voiceOn, buzzOn, started, paused, zone?.[0], zone?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each hard interval: its distance over its planned time, for the interval breakdown afterwards.
   useEffect(() => {
     if (!started) return;
@@ -218,6 +221,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     setClock({ ...clock, skipMs: clock.skipMs + (ends[i] - elapsed) });
   };
   const toggleVoice = () => { const v = !voiceOn; setVoiceOn(v); try { localStorage.setItem('pelare.voice', v ? '1' : '0'); } catch { /* ignore */ } if (v) speak('Rösten är på.'); };
+  const toggleBuzz = () => { const v = !buzzOn; setBuzzOn(v); try { localStorage.setItem('pelare.buzz', v ? '1' : '0'); } catch { /* ignore */ } if (v) buzz(BUZZ.good); };
   const toggleGps = () => { const v = !gpsOn; setGpsOn(v); try { localStorage.setItem('pelare.gps', v ? '1' : '0'); } catch { /* ignore */ } };
   const end = useHold(() => finish(i), started);
 
@@ -261,6 +265,12 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
             <span className="flex items-center gap-2"><Volume2 size={18} aria-hidden="true" /> Röst i hörlurarna</span>
             <span className="font-semibold">{voiceOn ? 'På' : 'Av'}</span>
           </button>
+          <button onClick={toggleBuzz} aria-pressed={buzzOn} className="mb-1 flex min-h-[48px] items-center justify-between rounded-2xl px-4 text-left text-[15px]" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+            <span className="flex items-center gap-2"><Vibrate size={18} aria-hidden="true" /> Vibrationer för tempot</span>
+            <span className="font-semibold">{buzzOn ? 'På' : 'Av'}</span>
+          </button>
+          {buzzOn && <p className="mb-3 px-1 text-[13px] leading-snug" style={{ color: ON_DIM }}>Många snabba surr: för fort – sakta ner. Två långa: för lugnt – öka. Ett kort: bra tempo. Ett långt: nästa del av passet börjar.{gpsOn ? '' : ' Tempot kräver GPS.'}</p>}
+          {!buzzOn && <div className="mb-2" />}
           <OnButton onClick={start}><Play size={22} /> Starta</OnButton>
         </>
       ) : (

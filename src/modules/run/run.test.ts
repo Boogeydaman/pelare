@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Feel, Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { DISTANCE, STAGES, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
+import { DISTANCE, STAGES, ahead, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
 
 const NOW = new Date('2026-11-20T17:00:00');
 const ago = (d: number) => new Date(NOW.getTime() - d * 864e5).toISOString();
@@ -98,5 +98,24 @@ describe('Löpning', () => {
     const long = next(p(done2));
     expect(long.type).toBe('long');
     expect(long.minutes).toBeLessThanOrEqual(Math.floor(30 * 1.1) + 5); // 35 planned, guard caps at 33 (+ walk in/out)
+  });
+});
+
+describe('Planen framåt', () => {
+  const prof = (programId: string) => ({ goals: { gym: 'muscle', run: programId, mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { run: { programId, startedAt: '2026-11-23T08:00:00' } }, createdAt: '2026-11-01' } as unknown as Profile);
+  const runLog = (iso: string, type: string, minutes: number): SessionLog => ({ id: iso, module: 'run', type, title: type, startedAt: iso, minutes, data: { kind: 'run', distanceKm: 5 } });
+  const logs = [runLog('2026-12-01T17:00:00', 'easy', 25), runLog('2026-12-03T17:00:00', 'intervals', 31), runLog('2026-12-05T10:00:00', 'long', 35)];
+  const at = (programId: string): ModuleCtx => ({ profile: prof(programId), logs, tests: [], now: new Date('2026-12-07T08:00:00'), checkin: { date: '2026-12-07', feeling: 'okej', minutes: 60, place: 'gym' } });
+  it('Snabbare 5 km: resten av de 8 veckorna, långpasset växer högst 10 % i veckan', () => {
+    const w = ahead(at('5k'));
+    expect(w.length).toBe(5); // week 3 now → weeks 4–8
+    const longs = w.map((x) => Number(/Långpass (\d+)/.exec(x.sessions[2])![1]));
+    longs.forEach((m, k) => { if (k) expect(m + 5).toBeLessThanOrEqual(Math.floor((longs[k - 1] + 5) * 1.1)); });
+    expect(w.some((x) => x.sessions[1].includes('4 × 4'))).toBe(true);
+  });
+  it('distansprogram: varje kvarvarande vecka med målloppet sist', () => {
+    const w = ahead(at('10k'));
+    expect(w[w.length - 1].sessions.some((s) => s.includes('10 km'))).toBe(true);
   });
 });

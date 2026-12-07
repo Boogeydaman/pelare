@@ -56,6 +56,21 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
         {view.thisWeek.some((s) => s.about) && <p className="pt-2 text-[13px] text-ink2">Tryck på ett pass för att se vad det innebär.</p>}
       </Section>
 
+      {view.ahead && view.ahead.length > 0 && (
+        <Section title="Planen framåt">
+          <ol>
+            {view.ahead.map((w, i) => (
+              <li key={i} className="border-t border-rule py-3">
+                <div className="text-[15px] font-semibold">{w.label}</div>
+                <ul className="mt-1 text-[15px] leading-snug text-ink2">{w.sessions.map((x, k) => <li key={k}>{x}</li>)}</ul>
+                {w.note && <p className="mt-1 text-[13px] leading-snug">{w.note}</p>}
+              </li>
+            ))}
+          </ol>
+          <p className="pt-2 text-[13px] text-ink2">Så här ser planen ut om passen går som planerat. Känns något tungt, eller missar du en vecka, anpassas veckorna efter hur det faktiskt går.</p>
+        </Section>
+      )}
+
       {view.why && (
         <Section title="Varför veckan ser ut så här">
           <p className="border-t border-rule pt-3 text-[16px] leading-snug">{view.why}</p>

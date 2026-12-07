@@ -4,7 +4,7 @@ import type { ExerciseResult, Feel, Profile, SessionLog } from '../../core/types
 import type { ModuleCtx } from '../types';
 import { EX, EXERCISES, type Muscle } from './exercises';
 import { gymProgramFor, weeklySplit } from '../common';
-import { build, equipmentAt, nextTemplate, resolve, rollingNext, target, volume, weeklyTarget } from './planner';
+import { build, equipmentAt, extraExercises, nextTemplate, resolve, rollingNext, target, volume, weeklyTarget } from './planner';
 import { PROGRAMS } from './programs';
 import { gymRecords } from './progress';
 import { HOWTO } from './howto';
@@ -442,5 +442,20 @@ describe('Fjärde set när tiden räcker', () => {
   it('inte när du är trött, och inte när tiden är kort', () => {
     expect(Math.max(...sets(ctx4(90, 'trott')))).toBeLessThanOrEqual(3);
     expect(Math.max(...sets(ctx4(45)))).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('Extra tid i slutet av passet', () => {
+  const prof = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-02T10:00:00' } }, createdAt: '2026-11-01' } as unknown as Profile;
+  const ctx: ModuleCtx = { profile: prof, logs: [], tests: [], now: new Date('2026-12-07T18:00:00'), checkin: { date: '2026-12-07', feeling: 'okej', minutes: 60, place: 'gym' } };
+  const today: ExerciseResult[] = ['squat', 'rdl', 'leg_curl'].map((id) => ({ id, name: EX[id].name, sets: [{ kg: 60, reps: 8 }, { kg: 60, reps: 8 }, { kg: 60, reps: 8 }] }));
+  it('10 min ger en övning, 20 min två – aldrig muskler som tränats i dag', () => {
+    expect(extraExercises(ctx, today, 10).items.length).toBe(1);
+    const two = extraExercises(ctx, today, 20).items;
+    expect(two.length).toBe(2);
+    const legs: Muscle[] = ['quads', 'hamstrings', 'glutes'];
+    for (const it of two) expect(EX[it.id].primary.some((m) => legs.includes(m))).toBe(false);
+    expect(new Set(two.flatMap((i) => EX[i.id].primary)).size).toBeGreaterThan(1);
   });
 });
