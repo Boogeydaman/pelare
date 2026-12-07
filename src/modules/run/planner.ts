@@ -398,3 +398,29 @@ export function afterProgram(ctx: ModuleCtx): { finished: boolean; soon: boolean
   ];
   return { finished, soon, test: id !== 'start' && !tested, steps };
 }
+
+// ---------------------------------------------------------------- Starting a distance programme where you are
+
+/**
+ * The week of a distance programme to start in, so a new programme picks up where the last one left you:
+ * the latest week whose long run is no longer than your longest run in the last 30 days – never a lighter
+ * week, and at least four weeks before the race week so there is a real build-up. 0 when you have no runs
+ * logged, or for programmes without fixed weeks (they follow your own runs anyway).
+ */
+export function entryWeek(id: string, profile: Profile, logs: SessionLog[], now: Date): { week: number; longest: number } {
+  if (!(id in DISTANCE)) return { week: 0, longest: 0 };
+  const g = guard({ ...profile, enrollments: { ...profile.enrollments, run: { programId: id, startedAt: now.toISOString() } } }, logs, now);
+  if (g.assumed) return { week: 0, longest: 0 };
+  const weeks = DISTANCE[id as DistanceId].weeks;
+  let week = 0;
+  for (let k = 1; k <= weeks.length - 4; k++) {
+    const l = weeks[k].long, prev = weeks[k - 1].long;
+    if (typeof l !== 'number' || l > g.longestMin) continue;
+    if (typeof prev === 'number' && l < prev) continue; // a lighter week is no place to start
+    week = k;
+  }
+  return { week, longest: g.longestMin };
+}
+
+/** The start date that puts a new programme in `week` (0-based) this week. */
+export const startForWeek = (week: number, now: Date) => new Date(weekStart(now).getTime() - week * 7 * DAY + 12 * 3600e3).toISOString();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Feel, Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { DISTANCE, STAGES, afterProgram, ahead, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
+import { DISTANCE, STAGES, afterProgram, ahead, entryWeek, startForWeek, programWeek, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
 
 const NOW = new Date('2026-11-20T17:00:00');
 const ago = (d: number) => new Date(NOW.getTime() - d * 864e5).toISOString();
@@ -142,5 +142,24 @@ describe('Efter programmet', () => {
   it('stegen leder vidare: 10 → 15 → 20 km', () => {
     expect(afterProgram(at('10k', '2026-09-01T08:00:00')).steps[0].id).toBe('15k');
     expect(afterProgram(at('15k', '2026-08-01T08:00:00')).steps[0].id).toBe('20k');
+  });
+});
+
+describe('Nytt program tar vid där du är', () => {
+  const p = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { run: { programId: '5k', startedAt: '2026-10-05T08:00:00' } }, createdAt: '2026-01-01' } as unknown as Profile;
+  const now = new Date('2026-12-07T08:00:00');
+  const run = (iso: string, minutes: number): SessionLog => ({ id: iso, module: 'run', type: 'long', title: 'Långpass', startedAt: iso, minutes, data: { kind: 'run', distanceKm: 8 } });
+  it('efter Snabbare 5 km med 55 min långpass börjar 10 km inte på 35 min, utan i en senare vecka med ett längre långpass', () => {
+    const e = entryWeek('10k', p, [run('2026-12-05T10:00:00', 55)], now);
+    expect(e.week).toBeGreaterThan(0);
+    expect(DISTANCE['10k'].weeks[e.week].long as number).toBeGreaterThan(35);
+    expect(e.week).toBeLessThanOrEqual(DISTANCE['10k'].weeks.length - 4); // a real build-up is left
+    // The start date puts the programme in that week now.
+    const started = { ...p, enrollments: { run: { programId: '10k', startedAt: startForWeek(e.week, now) } } } as unknown as Profile;
+    expect(programWeek(started, now)).toBe(e.week);
+  });
+  it('utan loggade pass: vecka 1', () => {
+    expect(entryWeek('10k', p, [], now).week).toBe(0);
   });
 });

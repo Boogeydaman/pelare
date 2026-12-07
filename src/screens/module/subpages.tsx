@@ -12,6 +12,7 @@ import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { Field, NumberInput, parseNum } from '../../shared/ui/fields';
 import { Primary, Sheet, color } from '../../shared/ui/kit';
 import { gymDaysOf, runsPerWeekOf } from '../../modules/common';
+import { entryWeek, startForWeek } from '../../modules/run/planner';
 
 // ---------------------------------------------------------------- Program
 
@@ -28,7 +29,10 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
   const confirmSwitch = (programId: string) => {
     setPending(null);
     const goals = m.id === 'run' && ['start', '5k', '10k', '15k', '20k'].includes(programId) ? { ...ctx.profile.goals, run: programId as typeof ctx.profile.goals.run } : ctx.profile.goals;
-    const next = { ...ctx.profile, goals, enrollments: { ...ctx.profile.enrollments, [m.id]: { programId, startedAt: new Date().toISOString() } } };
+    // A distance programme starts in the week that matches your longest run lately – not back at week 1.
+    const entry = m.id === 'run' ? entryWeek(programId, ctx.profile, ctx.logs, new Date()) : { week: 0 };
+    const startedAt = entry.week ? startForWeek(entry.week, new Date()) : new Date().toISOString();
+    const next = { ...ctx.profile, goals, enrollments: { ...ctx.profile.enrollments, [m.id]: { programId, startedAt } } };
     // Picking a gym program also sets the number of gym sessions to what it is built for.
     const perWeek = m.programs.find((x) => x.id === programId)?.perWeek;
     if (m.id === 'gym' && perWeek && programId !== 'rolling') next.gymDays = perWeek;
@@ -126,10 +130,17 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
           <div className="flex flex-col gap-4 pb-4">
             <p className="text-[16px] leading-snug">
               {view.after?.finished
-                ? <>Du har gjort klart <span className="font-medium">{view.program.name}</span>. <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar från vecka 1{pending === current ? ' igen' : ''}.</>
-                : <>Du är i {view.label.toLowerCase()} av <span className="font-medium">{view.program.name}</span>. Byter du till <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar det nya programmet från vecka 1, och det du har kvar i det nuvarande nollställs.</>}
+                ? <>Du har gjort klart <span className="font-medium">{view.program.name}</span>. <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar{pending === current ? ' om' : ''} nu.</>
+                : <>Du är i {view.label.toLowerCase()} av <span className="font-medium">{view.program.name}</span>. Byter du till <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar det nya programmet om, och det du har kvar i det nuvarande nollställs.</>}
             </p>
-            <p className="text-[14px] text-ink2">Dina loggade pass, vikter, rekord och tester ligger kvar – nya programmet fortsätter från dina vikter.</p>
+            {(() => {
+              const e = m.id === 'run' ? entryWeek(pending, ctx.profile, ctx.logs, new Date()) : null;
+              const n = m.programs.find((p) => p.id === pending)?.weeks;
+              return e && e.week > 0
+                ? <p className="text-[15px] leading-snug">Du börjar i <span className="font-medium">vecka {e.week + 1} av {n}</span>, inte vecka 1: ditt längsta pass senaste månaden var {e.longest} minuter, så de lättare första veckorna hoppas över.</p>
+                : null;
+            })()}
+            <p className="text-[14px] text-ink2">{m.id === 'run' ? 'Dina pass och tester ligger kvar. Tempozonerna och intervallerna fortsätter från där du är, och långpassen växer från ditt längsta pass.' : 'Dina loggade pass, vikter, rekord och tester ligger kvar – nya programmet fortsätter från dina vikter.'}</p>
             <Primary kind={m.id} onClick={() => confirmSwitch(pending)}>{view.after?.finished ? 'Starta' : 'Byt program'}</Primary>
             <button onClick={() => setPending(null)} className="h-14 rounded-full border border-rule text-[17px] font-medium">Behåll {view.program.name}</button>
           </div>
