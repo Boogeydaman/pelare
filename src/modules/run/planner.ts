@@ -127,8 +127,15 @@ export function test5k(): PlannedSession {
   ], 'hårt');
 }
 
-/** The next session for the week: walk-run for beginners, otherwise one interval session, one long run, the rest easy. */
+/** The next session; when the programme is finished it says so, and where to choose how to go on. */
 export function next(ctx: ModuleCtx): PlannedSession {
+  const s = nextSession(ctx);
+  if (!afterProgram(ctx).finished) return s;
+  return { ...s, reasons: [{ text: 'Programmet är klart – bra jobbat! Du tränar vidare som vanligt tills du väljer hur du vill fortsätta under Löpning → Program.' }, ...s.reasons] };
+}
+
+/** The next session for the week: walk-run for beginners, otherwise one interval session, one long run, the rest easy. */
+function nextSession(ctx: ModuleCtx): PlannedSession {
   if (runProgramId(ctx.profile) === 'walk') return walkSession(ctx);
   const st = stage(ctx.profile, ctx.logs);
   const lastRun = runs(ctx.logs).reduce((m, l) => Math.max(m, new Date(l.startedAt).getTime()), 0);
@@ -289,6 +296,13 @@ const weekLabel = (k: number, n: number, total: number) => `Vecka ${n}${total ? 
  * progression, the distance plans' weeks). The real sessions still follow how it actually goes.
  */
 export function ahead(ctx: ModuleCtx): AheadWeek[] {
+  const weeks = aheadWeeks(ctx);
+  const after = afterProgram(ctx);
+  if (!after.steps.length || after.finished) return weeks;
+  return [...weeks, { label: 'Efter programmet', sessions: after.steps.map((x) => x.title), note: 'Du väljer själv när programmet är klart – appen föreslår nästa steg här.' }];
+}
+
+function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
   const id = runProgramId(ctx.profile);
   if (id === 'walk') return [];
   const out: AheadWeek[] = [];
@@ -343,4 +357,44 @@ export function ahead(ctx: ModuleCtx): AheadWeek[] {
     intervalsDone++;
   }
   return out;
+}
+
+// ---------------------------------------------------------------- After the programme
+
+export interface NextStep { id: string; title: string; why: string }
+
+/**
+ * What comes after a programme, so you keep developing: a ladder from walk-run to 5 km, then faster or
+ * longer. Endurance and speed alternate – a distance block builds the base that makes the next 5 km block
+ * faster, a speed block sharpens what the base gave. A 5 km test between blocks shows the progress and
+ * updates the pace zones. Training goes on as usual until you choose.
+ */
+export function afterProgram(ctx: ModuleCtx): { finished: boolean; soon: boolean; test: boolean; steps: NextStep[] } {
+  const id = runProgramId(ctx.profile);
+  const none = { finished: false, soon: false, test: false, steps: [] };
+  if (id === 'walk' || id === 'maintain') return none;
+  const wk = programWeek(ctx.profile, ctx.now);
+  let finished: boolean, soon: boolean;
+  if (id === 'start') { const st = stage(ctx.profile, ctx.logs); finished = st === 'done'; soon = st === 'done' || (st as number) >= STAGES.length - 3; }
+  else { const n = id in DISTANCE ? DISTANCE[id as DistanceId].weeks.length : 8; finished = wk >= n; soon = wk >= n - 2; }
+  const tested = ctx.tests.some((t) => t.testId === '5k' && ctx.now.getTime() - new Date(t.date).getTime() < 21 * DAY);
+  const S = {
+    fast: (why: string): NextStep => ({ id: '5k', title: id === '5k' ? 'Ett block till: Snabbare 5 km' : 'Snabbare 5 km', why }),
+    d10: { id: '10k', title: 'Dina första 10 km', why: 'Mer uthållighet: långpasset växer från 35 till 55 minuter på 8 veckor, med tempo och intervaller varannan vecka. Grunden gör också din 5 km snabbare.' },
+    d15: { id: '15k', title: 'Dina första 15 km', why: 'Nästa distans: långpasset växer från 55 till 90 minuter på 10 veckor, med en lättare vecka var fjärde.' },
+    d20: { id: '20k', title: 'Dina första 20 km', why: 'Nästan halvmara: fyra pass i veckan och ett långpass upp mot två timmar på 12 veckor.' },
+    keep: { id: 'maintain', title: 'Underhåll', why: 'Två lugna pass i veckan håller formen när livet är fullt – du kan gå tillbaka till ett program när du vill.' },
+  };
+  const steps: NextStep[] = id === 'start' ? [
+    S.fast('Du springer 30 minuter utan paus. Nästa steg är fart: ett intervallpass i veckan och ett långpass som växer.'), S.d10,
+  ] : id === '5k' ? [
+    S.d10, S.fast('Samma upplägg åtta veckor till, med tempozonerna från ditt nya test. Bäst om 5 km är ditt mål.'), S.keep,
+  ] : id === '10k' ? [
+    S.d15, S.fast('Vässa farten på den grund du byggt: intervaller och tempo med kortare långpass.'), S.keep,
+  ] : id === '15k' ? [
+    S.d20, S.fast('Vässa farten på den grund du byggt: intervaller och tempo med kortare långpass.'), S.keep,
+  ] : [
+    S.fast('Vässa farten på den grund du byggt: intervaller och tempo med kortare långpass.'), S.keep,
+  ];
+  return { finished, soon, test: id !== 'start' && !tested, steps };
 }

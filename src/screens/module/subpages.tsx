@@ -41,6 +41,22 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
       <div className="num mt-3 text-[15px]">{view.label} · {m.id === 'gym' ? gymDaysOf(ctx.profile) : view.program.perWeek} {m.id === 'mobility' ? 'dagar' : 'pass'} i veckan</div>
       {m.ProgramExtra && <m.ProgramExtra />}
 
+      {view.after?.finished && (
+        <Section title="Nästa steg">
+          <p className="border-t border-rule pt-3 text-[16px] leading-snug">Programmet är klart – bra jobbat! Välj hur du vill fortsätta utvecklas. Tills dess tränar du vidare som vanligt.</p>
+          {view.after.test && <p className="pt-2 text-[15px] leading-snug text-ink2">Gör gärna ett 5 km-test först (Löpning → Framsteg → Nytt test). Det visar hur mycket du har förbättrats, och nästa program får tempozoner efter din nya form.</p>}
+          {view.after.steps.map((x, i) => (
+            <button key={x.id} onClick={() => setPending(x.id)} className="mt-3 flex w-full items-center justify-between gap-4 rounded-2xl border border-rule px-4 py-4 text-left">
+              <span>
+                <span className="block text-[17px] font-medium">{x.title}{i === 0 ? <span className="ml-2 text-[13px] font-normal text-ink2">Rekommenderas</span> : null}</span>
+                <span className="mt-0.5 block text-[14px] leading-snug text-ink2">{x.why}</span>
+              </span>
+              <span className="shrink-0 text-[15px] font-medium" style={{ color: color(m.id) }}>Välj</span>
+            </button>
+          ))}
+        </Section>
+      )}
+
       <Section title="Den här veckan">
         {view.thisWeek.map((s, i) => s.about ? (
           <details key={i} className="group border-t border-rule">
@@ -109,10 +125,12 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
         {pending && (
           <div className="flex flex-col gap-4 pb-4">
             <p className="text-[16px] leading-snug">
-              Du är i {view.label.toLowerCase()} av <span className="font-medium">{view.program.name}</span>. Byter du till <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar det nya programmet från vecka 1, och det du har kvar i det nuvarande nollställs.
+              {view.after?.finished
+                ? <>Du har gjort klart <span className="font-medium">{view.program.name}</span>. <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar från vecka 1{pending === current ? ' igen' : ''}.</>
+                : <>Du är i {view.label.toLowerCase()} av <span className="font-medium">{view.program.name}</span>. Byter du till <span className="font-medium">{m.programs.find((p) => p.id === pending)?.name}</span> börjar det nya programmet från vecka 1, och det du har kvar i det nuvarande nollställs.</>}
             </p>
             <p className="text-[14px] text-ink2">Dina loggade pass, vikter, rekord och tester ligger kvar – nya programmet fortsätter från dina vikter.</p>
-            <Primary kind={m.id} onClick={() => confirmSwitch(pending)}>Byt program</Primary>
+            <Primary kind={m.id} onClick={() => confirmSwitch(pending)}>{view.after?.finished ? 'Starta' : 'Byt program'}</Primary>
             <button onClick={() => setPending(null)} className="h-14 rounded-full border border-rule text-[17px] font-medium">Behåll {view.program.name}</button>
           </div>
         )}

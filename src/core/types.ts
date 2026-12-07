@@ -167,6 +167,8 @@ export interface ProgramView {
   why?: string; // why the week is built the way it is
   /** The weeks after this one, as the programme plans them (running): label, sessions, an optional note. */
   ahead?: { label: string; sessions: string[]; note?: string }[];
+  /** When the programme is done (or nearly): what to do next, with a short why for each choice. */
+  after?: { finished: boolean; test: boolean; steps: { id: string; title: string; why: string }[] };
 }
 
 export interface LibraryItem {
