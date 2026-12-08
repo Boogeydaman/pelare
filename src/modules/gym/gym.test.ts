@@ -459,3 +459,20 @@ describe('Extra tid i slutet av passet', () => {
     expect(new Set(two.flatMap((i) => EX[i.id].primary)).size).toBeGreaterThan(1);
   });
 });
+
+describe('Samma pass från kvällen före till morgonen', () => {
+  const prof = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-02T10:00:00' } }, createdAt: '2026-11-01' } as unknown as Profile;
+  const ex3 = (id: string, n = 3) => ({ id, name: EX[id].name, sets: Array.from({ length: n }, () => ({ kg: 40, reps: 10 })) });
+  const logs: SessionLog[] = [
+    { id: 'r', module: 'run', type: 'easy', title: 'Lugn', startedAt: '2026-12-07T17:00:00', minutes: 30, data: { kind: 'run', distanceKm: 5 } },
+    { id: 'g', module: 'gym', type: 'full_a', title: 'Helkropp A', startedAt: '2026-12-06T17:00:00', minutes: 55, data: { kind: 'strength', exercises: [ex3('squat'), ex3('incline_bench'), ex3('cs_row'), ex3('leg_curl', 2)] } },
+    { id: 'g0', module: 'gym', type: 'upper_a', title: 'Överkropp A', startedAt: '2026-12-04T17:00:00', minutes: 55, data: { kind: 'strength', exercises: [ex3('incline_bench'), ex3('lat_pulldown'), ex3('cable_row'), ex3('lateral_cable')] } },
+  ];
+  const pick = (iso: string) => nextTemplate({ profile: prof, logs, tests: [], now: new Date(iso), checkin: { date: iso.slice(0, 10), feeling: 'okej', minutes: 60, place: 'gym' } }, PROGRAM_BY_ID.rolling).tpl.type;
+  it('morgonen, lunchen och eftermiddagen ger samma gympass (räknat för den tid du brukar träna)', () => {
+    const t = pick('2026-12-08T17:00:00');
+    expect(pick('2026-12-08T07:00:00')).toBe(t);
+    expect(pick('2026-12-08T12:00:00')).toBe(t);
+  });
+});

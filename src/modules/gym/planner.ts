@@ -257,7 +257,9 @@ export function programOf(profile: Profile): GymProgram {
 }
 
 export function nextTemplate(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
-  if (program.id === 'rolling') return gymToday(ctx) ? rollingNext(ctx, program) : rollingAhead(ctx, program);
+  // Today's session is chosen for the time you usually train, not the minute you look: otherwise the
+  // suggestion could change between last night and this morning as a muscle's 44 hours run out.
+  if (program.id === 'rolling') return gymToday(ctx) ? rollingNext({ ...ctx, now: trainingTime(ctx, ctx.now) }, program) : rollingAhead(ctx, program);
   if (program.id === 'hip_rehab') return hipTemplate(ctx);
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? 0);
   const types = new Set(program.sessions.map((s) => s.type));
@@ -439,12 +441,25 @@ export function similar(id: string, eq: Set<Need>): Exercise[] {
  */
 const gymDoneToday = (ctx: ModuleCtx) => ctx.logs.some((l) => l.module === 'gym' && !l.type.startsWith('core') && isSameDay(l.startedAt, ctx.now));
 /** 17:00 on the next day the week plan has gym (up to a week ahead), otherwise tomorrow. */
-function nextGymDay(now: Date): Date {
+/** The hour you usually start gym sessions: the median of the last ten, 17 without any. */
+export function usualHour(ctx: ModuleCtx): number {
+  const hours = ctx.logs.filter((l) => l.module === 'gym' && !l.type.startsWith('core')).slice(0, 10)
+    .map((l) => { const d = new Date(l.startedAt); return d.getHours() + d.getMinutes() / 60; }).sort((a, b) => a - b);
+  return hours.length ? Math.round(hours[Math.floor(hours.length / 2)]) : 17;
+}
+/** When today's gym session will be: your usual hour, or now if that has passed. */
+export function trainingTime(ctx: ModuleCtx, now: Date): Date {
+  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), usualHour(ctx));
+  return at > now ? at : now;
+}
+
+function nextGymDay(ctx: ModuleCtx, now: Date): Date {
+  const h = usualHour(ctx);
   for (let d = 1; d <= 7; d++) {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, 17);
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h);
     if (plannedFor(day)?.includes('gym')) return day;
   }
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 17);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, h);
 }
 
 /** How much each muscle weighs when choosing the next session: big muscles first; small ones get work from the compound lifts too. */
@@ -486,11 +501,12 @@ export function gymToday(ctx: ModuleCtx): boolean {
  * three days ahead. So "next session" shows what you will do once recovered, not the least bad session tonight.
  */
 export function rollingAhead(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
-  let at = gymDoneToday(ctx) || (plannedFor(ctx.now) !== null && !plannedFor(ctx.now)!.includes('gym')) ? nextGymDay(ctx.now) : new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate() + 1, 17);
+  const h = usualHour(ctx);
+  let at = gymDoneToday(ctx) || (plannedFor(ctx.now) !== null && !plannedFor(ctx.now)!.includes('gym')) ? nextGymDay(ctx, ctx.now) : new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate() + 1, h);
   for (let k = 0; k < 4; k++) {
     const pick = rollingPick({ ...ctx, now: at }, program);
     if (pick.sore === 0 || k === 3) return { tpl: pick.tpl, index: pick.index };
-    at = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1, 17);
+    at = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1, h);
   }
   return { tpl: program.sessions[0], index: 0 };
 }
