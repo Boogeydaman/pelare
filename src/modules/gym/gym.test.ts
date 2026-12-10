@@ -513,3 +513,17 @@ describe('Superset', () => {
     }
   });
 });
+
+describe('Extra tid med fokus', () => {
+  it('väljer du biceps blir det superset med triceps; bröst ger övre rygg', async () => {
+    const { extraExercises } = await import('./planner');
+    const c = ctx({ now: new Date('2026-11-20T18:00:00') });
+    const today: ExerciseResult[] = [{ id: 'squat', name: 'Knäböj', sets: [{ kg: 60, reps: 8 }, { kg: 60, reps: 8 }] }];
+    const a = extraExercises(c, today, 20, 'biceps', true);
+    expect(a.items.map((i) => EX[i.id].primary[0])).toEqual(['biceps', 'triceps']);
+    const b = extraExercises(c, today, 20, 'chest', true);
+    expect(EX[b.items[0].id].primary[0]).toBe('chest');
+    expect(EX[b.items[1].id].primary).toContain('upper_back');
+    expect(b.why[1]).toMatch(/Superset/);
+  });
+});

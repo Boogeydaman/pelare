@@ -589,7 +589,14 @@ export interface Extra { items: StrengthItem[]; why: string[] }
  * muscle trained today or one still tired from the last 44 hours – with exercises from the programmes
  * that fit today's equipment, ones you have done before first. Three sets each, as in the programmes.
  */
-export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes: number): Extra {
+/** Superset partner for a muscle: the opposite muscle (push–pull, biceps–triceps, front–back thigh). */
+export const ANTAGONIST: Partial<Record<Muscle, Muscle>> = {
+  chest: 'upper_back', upper_back: 'chest', lats: 'chest', biceps: 'triceps', triceps: 'biceps', quads: 'hamstrings',
+  hamstrings: 'quads', glutes: 'quads', side_delt: 'rear_delt', rear_delt: 'side_delt', calves: 'biceps',
+};
+
+/** This week's sets per muscle, counting today's session, and whether it is off limits now (trained today or still tired). */
+export function muscleWeek(ctx: ModuleCtx, today: ExerciseResult[]) {
   const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
   const week = weekVolume(ctx);
   const trainedToday = new Set<Muscle>();
@@ -600,9 +607,20 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
     ex.secondary.forEach((m) => { week[m] += r.sets.length * 0.5; });
   }
   const tired = new Set(notRecovered(ctx));
-  const off = (m: Muscle) => trainedToday.has(m) || tired.has(m);
-  const behind = EXTRA_MUSCLES.filter((m) => !off(m) && week[m] < goal)
+  const off = (m: Muscle): 'i dag' | 'trött' | null => (trainedToday.has(m) ? 'i dag' : tired.has(m) ? 'trött' : null);
+  return { goal, week, off, muscles: EXTRA_MUSCLES.map((m) => ({ m, done: week[m], off: off(m) })) };
+}
+
+export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes: number, focus?: Muscle, superset = false): Extra {
+  const { goal, week, off: offWhy } = muscleWeek(ctx, today);
+  const off = (m: Muscle) => offWhy(m) !== null;
+  let behind = EXTRA_MUSCLES.filter((m) => !off(m) && week[m] < goal)
     .sort((a, b) => (goal - week[b]) * (PICK_WEIGHT[b] ?? 0.3) - (goal - week[a]) * (PICK_WEIGHT[a] ?? 0.3));
+  // A chosen focus goes first (also when it is on target); in a superset its opposite muscle comes next.
+  const lead = focus ?? behind[0];
+  if (lead) behind = [lead, ...behind.filter((m) => m !== lead)];
+  const anta = lead ? ANTAGONIST[lead] : undefined;
+  if (superset && anta && !off(anta)) behind = [lead!, anta, ...behind.filter((m) => m !== lead && m !== anta)];
   const eq = equipmentAt(ctx.profile, ctx.checkin.place);
   const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((s) => s.slots.map((x) => x.ex))))]
     .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && canDo(ex, eq) && ex.group !== 'Höftrehab' && ex.group !== 'Mage' && ex.unit !== 'sek');
@@ -616,7 +634,7 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
     if (used.has(m)) continue;
     // An exercise for this muscle that loads nothing trained today or still tired; done before first, then
     // the simplest (fewest main muscles – at the end of a session an isolation exercise costs the least).
-    const options = pool.filter((ex) => ex.primary[0] === m && !doneIds.has(ex.id) && !ex.primary.some(off))
+    const options = pool.filter((ex) => ex.primary[0] === m && !doneIds.has(ex.id) && !ex.primary.some((x) => off(x) && x !== focus) && !(items[0] && superset && ex.primary.some((x) => EX[items[0].id].primary.includes(x))))
       .sort((a, b) => (history(ctx.logs, b.id).length > 0 ? 1 : 0) - (history(ctx.logs, a.id).length > 0 ? 1 : 0) || a.primary.length - b.primary.length);
     const ex = options[0];
     if (!ex) continue;
@@ -625,7 +643,7 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
     item.restSec = item.restMin ?? item.restSec; // short on time: the lower end of the rest
     items.push(item);
     ex.primary.forEach((x) => used.add(x));
-    why.push(`${MUSCLE_NAME[m]}: ${fmtKg(week[m])} av ${goal} set den här veckan.`);
+    why.push(`${MUSCLE_NAME[m]}: ${fmtKg(week[m])} av ${goal} set den här veckan.${superset && items.length === 2 ? ` Superset med ${items[0].name} – motsatt muskel, så ingen av dem tappar reps.` : ''}`);
   }
   return { items, why };
 }

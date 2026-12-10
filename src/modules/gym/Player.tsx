@@ -11,12 +11,12 @@ import { HOWTO } from './howto';
 import { FORM } from './form';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { useCtx } from '../../core/ctx';
-import { EX, EXERCISES, MUSCLE_NAME, loadUnit } from './exercises';
+import { EX, EXERCISES, MUSCLE_NAME, loadUnit, type Muscle } from './exercises';
 import { canDo } from './equipment';
 import { Form as CustomForm, registerCustom, type CustomExercise } from './custom';
 import { saveCustomExercises, useCustomExercises } from '../../core/db';
 import { TextInput } from '../../shared/ui/fields';
-import { adjustKg, canPair, equipmentAt, extraExercises, similar, supersetMinutes, supersetPairs, swapItem } from './planner';
+import { adjustKg, canPair, equipmentAt, extraExercises, muscleWeek, similar, supersetMinutes, supersetPairs, swapItem } from './planner';
 import type { PlayerProps } from '../types';
 
 interface Saved { ex: number; set: number; phase: 'work' | 'feel' | 'extra'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean; pairs?: [number, number][]; skipped?: number[] }
@@ -172,10 +172,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     setPhase('rest'); rest.start(90);
   };
   /** Extra time: the coach adds one or two exercises for what lags this week. */
+  const [focus, setFocus] = useState<Muscle | undefined>(undefined);
   const extend = (minutes: number | null, superset = false) => {
     setAsked(true);
     if (minutes === null || !ctx) { onFinish({ kind: 'strength', exercises: results.filter((x) => x.sets.length) }); return; }
-    const x = extraExercises(ctx, results, superset ? 20 : minutes);
+    const x = extraExercises(ctx, results, superset ? 20 : minutes, focus, superset);
     if (!x.items.length) { setNoExtra(true); return; }
     const from = base.length;
     const more = x.items.map((it, k) => ({ ...it, note: [x.why[k], it.note].filter(Boolean).join(' ') }));
@@ -256,182 +257,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     );
   }
 
-  if (phase === 'extra') {
-    return (
-      <div className="fade flex flex-1 flex-col">
-        <Dim>Passet är klart</Dim>
-        {noExtra ? (
-          <>
-            <h1 className="mt-2 font-serif text-title">Inget som släpar</h1>
-            <Dim className="mt-2 text-[15px] leading-snug">Musklerna du inte tränat i dag ligger redan på veckans mål, eller är inte återhämtade än. Gå hem nöjd – vilan bygger också.</Dim>
-            <div className="mt-auto"><OnButton onClick={() => extend(null)}>Avsluta passet</OnButton></div>
-          </>
-        ) : (
-          <>
-            <h1 className="mt-2 font-serif text-title">Har du extra tid?</h1>
-            <Dim className="mt-2 text-[15px] leading-snug">Coachen lägger till en eller två övningar för det som ligger efter veckans mål – aldrig något du redan tränat i dag.</Dim>
-            <div className="mt-auto flex flex-col gap-3">
-              {([[10, 'Ja, cirka 10 minuter', 'En övning till', false], [10, 'Ja, cirka 10 minuter', 'Två som superset', true], [20, 'Ja, cirka 20 minuter', 'Två övningar till', false]] as const).map(([m, t, h, ss]) => (
-                <button key={h} onClick={() => extend(m, ss)} className="flex h-[72px] items-center justify-between rounded-2xl px-6 text-left transition active:scale-[0.98]"
-                  style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
-                  <span className="text-[20px] font-semibold">{t}</span>
-                  <span className="text-[14px]" style={{ color: ON_DIM }}>{h}</span>
-                </button>
-              ))}
-              <OnButton onClick={() => extend(null)}>Nej, avsluta passet</OnButton>
-            </div>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  if (phase === 'rest') {
-    const next = items[ex];
-    return (
-      <div className="fade flex flex-1 flex-col items-center">
-        <Dim>Vila</Dim>
-        <div className="mt-6">
-          <Ring progress={rest.total ? rest.left / rest.total : 0} size={248}>
-            <div className="num text-[76px] font-semibold leading-none tracking-tight">{fmtClock(rest.left)}</div>
-          </Ring>
-        </div>
-        {adjusted && <div className="mt-4 rounded-2xl px-4 py-2 text-center text-[14px] font-semibold" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>{adjusted}</div>}
-        <Dim className="mt-4 max-w-[30ch] text-center text-[13px] leading-snug">
-          {next.restSec >= 180 ? 'Tung basövning: 3–5 minuter låter dig orka lika mycket nästa set – det ger mer muskler och styrka än kort vila.' : next.restSec >= 60 ? '1–2 minuter räcker för den här övningen.' : ''}
-        </Dim>
-        <div className="mt-8 text-center">
-          <Dim className="text-[14px]">Sedan</Dim>
-          <div className="mt-1 font-serif text-[28px] leading-tight">{next.name}</div>
-          <Dim className="num">Set {set + 1} av {next.sets}{next.bodyweight ? '' : ` · ${fmtNum(kg)} kg`} × {reps}{next.unit === 'sek' ? ' s' : ''}</Dim>
-        </div>
-        <div className="mt-auto grid w-full grid-cols-3 gap-3">
-          <OnButton ghost onClick={() => rest.add(-Math.min(30, Math.max(0, Math.ceil(rest.left) - 1)))}>−30 s</OnButton>
-          <OnButton ghost onClick={() => rest.add(30)}>+30 s</OnButton>
-          <OnButton onClick={() => { rest.stop(); setPhase('work'); }}>Kör</OnButton>
-        </div>
-      </div>
-    );
-  }
-
-  if (phase === 'feel') {
-    return (
-      <div className="fade flex flex-1 flex-col">
-        <Dim>{it.name}</Dim>
-        <h1 className="mt-2 font-serif text-title">Hur kändes sista setet?</h1>
-        <div className="mt-auto flex flex-col gap-3">
-          {((it.unit === 'sek'
-            ? [[1, 'Lätt', 'Kunde hållit klart längre'], [2, 'Lagom', 'Lite till hade gått'], [3, 'Tungt', 'Höll precis eller släppte']]
-            : [[1, 'Lätt', 'Fyra reps eller fler kvar'], [2, 'Lagom', 'Ett till tre kvar'], [3, 'Tungt', 'Inget kvar']]) as [Feel, string, string][]).map(([v, t, h]) => (
-            <button key={v} onClick={() => feel(v)} className="flex h-[72px] items-center justify-between rounded-2xl px-6 text-left transition active:scale-[0.98]"
-              style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
-              <span className="text-[20px] font-semibold">{t}</span>
-              <span className="text-[14px]" style={{ color: ON_DIM }}>{h}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div key={`${ex}-${set}`} className="fade flex flex-1 flex-col">
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1">
-          {prevOpen >= 0 && set === 0 && (
-            <button onClick={back} aria-label={`Tillbaka till ${items[prevOpen].name}`} className="-ml-2 flex min-h-[44px] items-center pr-1 text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>
-              <ChevronLeft size={18} aria-hidden="true" />Föregående
-            </button>
-          )}
-          <Dim className="num">Övning {ex + 1} av {items.length}</Dim>
-        </span>
-        <button onClick={skip} className="min-h-[44px] text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>Hoppa över</button>
-      </div>
-      <h1 className="mt-1 font-serif text-title">{it.name}</h1>
-      {(HOWTO[it.id] || FORM[it.id]) && (
-        <button onClick={() => setHelp(true)} className="mt-1 flex min-h-[40px] items-center gap-1.5 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
-          <Info size={16} aria-hidden="true" /> Hur gör man?
-        </button>
-      )}
-      <div className="-mx-1 mt-1 flex flex-wrap gap-x-4">
-        {set === 0 && options.length > 0 && (
-          <button onClick={() => setSwapOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
-            <ArrowLeftRight size={16} aria-hidden="true" /> Byt övning
-          </button>
-        )}
-        <button onClick={() => setListOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
-          <ListOrdered size={16} aria-hidden="true" /> Kommande ({items.filter((_, i) => i !== ex && isOpen(i, results)).length})
-        </button>
-        {ssPlan.length > 0 && (
-          <button onClick={() => setSsOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
-            <Timer size={16} aria-hidden="true" /> Ont om tid?
-          </button>
-        )}
-      </div>
-      {(flash || partnerOf(ex) >= 0) && (
-        <div className="mt-2 rounded-2xl px-4 py-2 text-[14px] leading-snug" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
-          {flash ?? `Superset med ${items[partnerOf(ex)].name} – varannan set, vila efter paret.`}
-        </div>
-      )}
-      {set === 0 && it.warmup && it.warmup.length > 0 && !warm[`${ex}:done`] && (
-        <div className="mt-3 rounded-2xl px-4 py-3" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
-          <div className="flex items-baseline justify-between">
-            <span className="text-[15px] font-semibold">Uppvärmning först</span>
-            <span className="text-[12px]" style={{ color: ON_DIM }}>~1 min vila mellan</span>
-          </div>
-          <div className="mt-2 flex gap-2">
-            {it.warmup.map((w, k) => {
-              const on = !!warm[`${ex}:${k}`];
-              return (
-                <button key={k} aria-pressed={on} onClick={() => setWarm((x) => {
-                  const next = { ...x, [`${ex}:${k}`]: !on };
-                  if (it.warmup!.every((_, j) => next[`${ex}:${j}`])) next[`${ex}:done`] = true;
-                  return next;
-                })}
-                  className="num flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-[15px] font-semibold"
-                  style={on ? { background: ACCENT, color: ON_ACCENT } : { border: '1.5px solid rgb(var(--onpillar) / 0.45)' }}>
-                  {on && <Check size={15} aria-hidden="true" />}{fmtNum(w.kg)} × {w.reps}
-                </button>
-              );
-            })}
-          </div>
-          <button onClick={() => setWarm((x) => ({ ...x, [`${ex}:done`]: true }))} className="mt-2 min-h-[36px] text-[13px] underline underline-offset-4" style={{ color: ON_DIM }}>Hoppa över uppvärmningen</button>
-        </div>
-      )}
-      {(it.last || it.aim) && (
-        <div className="num mt-2 grid grid-cols-2 gap-3 rounded-2xl px-4 py-3 text-[14px]" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
-          <div><div style={{ color: ON_DIM }}>Förra gången</div><div className="font-semibold">{it.last?.replace(/^[^·]*· /, '') ?? '–'}</div></div>
-          <div><div style={{ color: ON_DIM }}>Sikta på i dag</div><div className="font-semibold">{it.aim ?? '–'}</div></div>
-          {it.load && <div className="col-span-2 text-[12px] leading-snug" style={{ color: ON_DIM }}>Ny startvikt: {it.load}</div>}
-        </div>
-      )}
-      {it.plateau && (
-        <details className="mt-2 rounded-2xl px-4 py-2 text-[13px] leading-snug" style={{ border: '1.5px solid rgb(var(--onpillar) / 0.35)' }}>
-          <summary className="cursor-pointer py-1 text-[14px] font-semibold">Platå – så bryter du den</summary>
-          <p className="pb-1">{it.plateau.replace(/^Platå: /, '')}</p>
-        </details>
-      )}
-      <Dim className="mt-2">{it.cue}</Dim>
-      {it.note && <div className="mt-3 rounded-2xl px-4 py-3 text-[14px] leading-snug" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>{it.note}</div>}
-
-      <div className="mt-6 flex gap-2" aria-label={`Set ${set + 1} av ${it.sets}`}>
-        {Array.from({ length: it.sets }, (_, i) => (
-          <div key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i <= set ? ACCENT : ON_LINE, opacity: i < set ? 0.55 : 1 }} />
-        ))}
-      </div>
-
-      <div className="flex flex-1 flex-col justify-center gap-6 py-6">
-        {!it.bodyweight && (
-          <>
-            <Adjust label={loadUnit(EX[it.id]).label} value={kg} onChange={setKg} step={it.step} hint={it.kg === null ? `Hitta en vikt du klarar med 2–3 reps kvar (${loadUnit(EX[it.id]).label})` : undefined} />
-            <div className="h-px" style={{ background: 'rgb(var(--onpillar) / 0.2)' }} />
-          </>
-        )}
-        <Adjust label={it.unit === 'sek' ? `sekunder · mål ${it.reps[0]}${it.reps[1] !== it.reps[0] ? `–${it.reps[1]}` : ''}` : `reps · mål ${it.reps[0]}–${it.reps[1]}`} value={reps} onChange={setReps} step={it.unit === 'sek' ? 5 : 1} />
-      </div>
-
-      <OnButton onClick={done}>Set {set + 1} klart</OnButton>
-
+  const sheets = (
+    <>
       <Sheet open={swapOpen} onClose={() => setSwapOpen(false)} title="Byt övning">
         <div className="pb-4">
           <p className="mb-2 text-[15px] text-ink2">Liknande övningar som tränar {(EX[it.id]?.primary ?? []).map((m) => MUSCLE_NAME[m].toLowerCase()).join(' och ') || 'samma muskler'} och fungerar med utrustningen du har i dag.</p>
@@ -540,6 +367,231 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
           <TechniqueVideos exercise={it.id} name={it.name} />
         </div>
       </Sheet>
+    </>
+  );
+
+  const mw = phase === 'extra' && ctx ? muscleWeek(ctx, results) : null;
+  const sugg = phase === 'extra' && ctx ? extraExercises(ctx, results, 20, focus, true) : { items: [], why: [] };
+  if (phase === 'extra' && mw) {
+    return (
+      <div className="fade flex flex-1 flex-col">
+        <Dim>Passet är klart</Dim>
+        {noExtra ? (
+          <>
+            <h1 className="mt-2 font-serif text-title">Inget som släpar</h1>
+            <Dim className="mt-2 text-[15px] leading-snug">Musklerna du inte tränat i dag ligger redan på veckans mål, eller är inte återhämtade än. Gå hem nöjd – vilan bygger också.</Dim>
+            <div className="mt-auto"><OnButton onClick={() => extend(null)}>Avsluta passet</OnButton></div>
+          </>
+        ) : (
+          <>
+            <h1 className="mt-2 font-serif text-title">Har du extra tid?</h1>
+            <Dim className="mt-2 text-[15px] leading-snug">{focus ? `Fokus: ${MUSCLE_NAME[focus].toLowerCase()}.` : 'Förslaget tar det som ligger mest efter veckans mål.'} Aldrig något du redan tränat i dag.</Dim>
+            {sugg.items.length > 0 && (
+              <button onClick={() => extend(10, sugg.items.length === 2)} className="mt-4 rounded-2xl px-5 py-4 text-left transition active:scale-[0.98]" style={{ background: 'rgb(var(--onpillar) / 0.14)', border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
+                <span className="block text-[13px] font-semibold uppercase tracking-[0.1em]" style={{ color: ON_DIM }}>Förslag · cirka 10 min</span>
+                <span className="mt-1 block text-[20px] font-semibold leading-snug">{sugg.items.map((x) => x.name).join(' + ')}</span>
+                <span className="mt-1 block text-[14px] leading-snug" style={{ color: ON_DIM }}>{sugg.items.length === 2 ? 'Superset – varannan set, vila efter paret. ' : ''}{sugg.why[0]}</span>
+              </button>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              {([[10, 'En övning', 'cirka 10 min'], [20, 'Två övningar', 'cirka 20 min']] as const).map(([m, t, h]) => (
+                <button key={m} onClick={() => extend(m)} className="rounded-2xl px-4 py-3 text-left transition active:scale-[0.98]" style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
+                  <span className="block text-[17px] font-semibold">{t}</span>
+                  <span className="text-[13px]" style={{ color: ON_DIM }}>{h}</span>
+                </button>
+              ))}
+            </div>
+            <h2 className="mt-6 text-[13px] font-semibold uppercase tracking-[0.1em]" style={{ color: ON_DIM }}>Hellre något annat? Välj fokus</h2>
+            <Dim className="mt-1 text-[13px] leading-snug">Ringen visar veckans set mot målet. Förslaget ovan byts till ett superset med den motsatta muskeln.</Dim>
+            <div className="mt-3 grid grid-cols-4 gap-x-2 gap-y-4">
+              {mw.muscles.map(({ m, done, off }) => (
+                <button key={m} disabled={!!off} onClick={() => setFocus(focus === m ? undefined : m)} aria-pressed={focus === m}
+                  className="flex flex-col items-center gap-1 disabled:opacity-40" aria-label={`${MUSCLE_NAME[m]}: ${Math.round(done)} av ${mw.goal} set${off ? `, ${off === 'i dag' ? 'tränad i dag' : 'fortfarande trött'}` : ''}`}>
+                  <span className="rounded-full p-0.5" style={focus === m ? { boxShadow: '0 0 0 2px rgb(var(--onpillar))' } : undefined}>
+                    <Ring progress={Math.min(1, done / mw.goal)} size={56}>
+                      <span className="num text-[13px] font-semibold">{Math.round(done)}</span>
+                    </Ring>
+                  </span>
+                  <span className="text-center text-[12px] leading-tight">{MUSCLE_NAME[m]}</span>
+                  {off && <span className="text-[11px] leading-none" style={{ color: ON_DIM }}>{off === 'i dag' ? 'i dag' : 'trött'}</span>}
+                </button>
+              ))}
+            </div>
+            <div className="mt-6 pb-2">
+              <OnButton onClick={() => extend(null)}>Nej, avsluta passet</OnButton>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (phase === 'rest') {
+    const next = items[ex];
+    return (
+      <div className="fade flex flex-1 flex-col items-center">
+        <Dim>Vila</Dim>
+        <div className="mt-6">
+          <Ring progress={rest.total ? rest.left / rest.total : 0} size={248}>
+            <div className="num text-[76px] font-semibold leading-none tracking-tight">{fmtClock(rest.left)}</div>
+          </Ring>
+        </div>
+        {adjusted && <div className="mt-4 rounded-2xl px-4 py-2 text-center text-[14px] font-semibold" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>{adjusted}</div>}
+        <Dim className="mt-4 max-w-[30ch] text-center text-[13px] leading-snug">
+          {next.restSec >= 180 ? 'Tung basövning: 3–5 minuter låter dig orka lika mycket nästa set – det ger mer muskler och styrka än kort vila.' : next.restSec >= 60 ? '1–2 minuter räcker för den här övningen.' : ''}
+        </Dim>
+        <div className="mt-8 text-center">
+          <Dim className="text-[14px]">Sedan</Dim>
+          <div className="mt-1 font-serif text-[28px] leading-tight">{next.name}</div>
+          <Dim className="num">Set {set + 1} av {next.sets}{next.bodyweight ? '' : ` · ${fmtNum(kg)} ${loadUnit(EX[next.id]).short}`} × {reps}{next.unit === 'sek' ? ' s' : ''}</Dim>
+        </div>
+        {set === 0 && (next.last || next.aim) && (
+          <div className="num mt-3 grid w-full grid-cols-2 gap-3 rounded-2xl px-4 py-3 text-[14px]" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+            <div><div style={{ color: ON_DIM }}>Förra gången</div><div className="font-semibold">{next.last?.replace(/^[^·]*· /, '') ?? '–'}</div></div>
+            <div><div style={{ color: ON_DIM }}>Sikta på i dag</div><div className="font-semibold">{next.aim ?? '–'}</div></div>
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap justify-center gap-x-5">
+          {(HOWTO[next.id] || FORM[next.id]) && (
+            <button onClick={() => setHelp(true)} className="flex min-h-[44px] items-center gap-1.5 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+              <Info size={16} aria-hidden="true" /> Hur gör man?
+            </button>
+          )}
+          <button onClick={() => setListOpen(true)} className="flex min-h-[44px] items-center gap-1.5 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+            <ListOrdered size={16} aria-hidden="true" /> Kommande
+          </button>
+        </div>
+        {sheets}
+        <div className="mt-auto grid w-full grid-cols-3 gap-3">
+          <OnButton ghost onClick={() => rest.add(-Math.min(30, Math.max(0, Math.ceil(rest.left) - 1)))}>−30 s</OnButton>
+          <OnButton ghost onClick={() => rest.add(30)}>+30 s</OnButton>
+          <OnButton onClick={() => { rest.stop(); setPhase('work'); }}>Kör</OnButton>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === 'feel') {
+    return (
+      <div className="fade flex flex-1 flex-col">
+        <Dim>{it.name}</Dim>
+        <h1 className="mt-2 font-serif text-title">Hur kändes sista setet?</h1>
+        <div className="mt-auto flex flex-col gap-3">
+          {((it.unit === 'sek'
+            ? [[1, 'Lätt', 'Kunde hållit klart längre'], [2, 'Lagom', 'Lite till hade gått'], [3, 'Tungt', 'Höll precis eller släppte']]
+            : [[1, 'Lätt', 'Fyra reps eller fler kvar'], [2, 'Lagom', 'Ett till tre kvar'], [3, 'Tungt', 'Inget kvar']]) as [Feel, string, string][]).map(([v, t, h]) => (
+            <button key={v} onClick={() => feel(v)} className="flex h-[72px] items-center justify-between rounded-2xl px-6 text-left transition active:scale-[0.98]"
+              style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
+              <span className="text-[20px] font-semibold">{t}</span>
+              <span className="text-[14px]" style={{ color: ON_DIM }}>{h}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div key={`${ex}-${set}`} className="fade flex flex-1 flex-col">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1">
+          {prevOpen >= 0 && set === 0 && (
+            <button onClick={back} aria-label={`Tillbaka till ${items[prevOpen].name}`} className="-ml-2 flex min-h-[44px] items-center pr-1 text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>
+              <ChevronLeft size={18} aria-hidden="true" />Föregående
+            </button>
+          )}
+          <Dim className="num">Övning {ex + 1} av {items.length}</Dim>
+        </span>
+        <button onClick={skip} className="min-h-[44px] text-right text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>
+          {set > 0 ? <>Hoppa över resten<span className="block text-[12px] no-underline">{set} set sparas</span></> : 'Hoppa över övningen'}
+        </button>
+      </div>
+      <h1 className="mt-1 font-serif text-title">{it.name}</h1>
+      {(HOWTO[it.id] || FORM[it.id]) && (
+        <button onClick={() => setHelp(true)} className="mt-1 flex min-h-[40px] items-center gap-1.5 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+          <Info size={16} aria-hidden="true" /> Hur gör man?
+        </button>
+      )}
+      <div className="-mx-1 mt-1 flex flex-wrap gap-x-4">
+        {set === 0 && options.length > 0 && (
+          <button onClick={() => setSwapOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+            <ArrowLeftRight size={16} aria-hidden="true" /> Byt övning
+          </button>
+        )}
+        <button onClick={() => setListOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+          <ListOrdered size={16} aria-hidden="true" /> Kommande ({items.filter((_, i) => i !== ex && isOpen(i, results)).length})
+        </button>
+        {ssPlan.length > 0 && (
+          <button onClick={() => setSsOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+            <Timer size={16} aria-hidden="true" /> Ont om tid?
+          </button>
+        )}
+      </div>
+      {(flash || partnerOf(ex) >= 0) && (
+        <div className="mt-2 rounded-2xl px-4 py-2 text-[14px] leading-snug" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+          {flash ?? `Superset med ${items[partnerOf(ex)].name} – varannan set, vila efter paret.`}
+        </div>
+      )}
+      {set === 0 && it.warmup && it.warmup.length > 0 && !warm[`${ex}:done`] && (
+        <div className="mt-3 rounded-2xl px-4 py-3" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+          <div className="flex items-baseline justify-between">
+            <span className="text-[15px] font-semibold">Uppvärmning först</span>
+            <span className="text-[12px]" style={{ color: ON_DIM }}>~1 min vila mellan</span>
+          </div>
+          <div className="mt-2 flex gap-2">
+            {it.warmup.map((w, k) => {
+              const on = !!warm[`${ex}:${k}`];
+              return (
+                <button key={k} aria-pressed={on} onClick={() => setWarm((x) => {
+                  const next = { ...x, [`${ex}:${k}`]: !on };
+                  if (it.warmup!.every((_, j) => next[`${ex}:${j}`])) next[`${ex}:done`] = true;
+                  return next;
+                })}
+                  className="num flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl text-[15px] font-semibold"
+                  style={on ? { background: ACCENT, color: ON_ACCENT } : { border: '1.5px solid rgb(var(--onpillar) / 0.45)' }}>
+                  {on && <Check size={15} aria-hidden="true" />}{fmtNum(w.kg)} × {w.reps}
+                </button>
+              );
+            })}
+          </div>
+          <button onClick={() => setWarm((x) => ({ ...x, [`${ex}:done`]: true }))} className="mt-2 min-h-[36px] text-[13px] underline underline-offset-4" style={{ color: ON_DIM }}>Hoppa över uppvärmningen</button>
+        </div>
+      )}
+      {(it.last || it.aim) && (
+        <div className="num mt-2 grid grid-cols-2 gap-3 rounded-2xl px-4 py-3 text-[14px]" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+          <div><div style={{ color: ON_DIM }}>Förra gången</div><div className="font-semibold">{it.last?.replace(/^[^·]*· /, '') ?? '–'}</div></div>
+          <div><div style={{ color: ON_DIM }}>Sikta på i dag</div><div className="font-semibold">{it.aim ?? '–'}</div></div>
+          {it.load && <div className="col-span-2 text-[12px] leading-snug" style={{ color: ON_DIM }}>Ny startvikt: {it.load}</div>}
+        </div>
+      )}
+      {it.plateau && (
+        <details className="mt-2 rounded-2xl px-4 py-2 text-[13px] leading-snug" style={{ border: '1.5px solid rgb(var(--onpillar) / 0.35)' }}>
+          <summary className="cursor-pointer py-1 text-[14px] font-semibold">Platå – så bryter du den</summary>
+          <p className="pb-1">{it.plateau.replace(/^Platå: /, '')}</p>
+        </details>
+      )}
+      <Dim className="mt-2">{it.cue}</Dim>
+      {it.note && <div className="mt-3 rounded-2xl px-4 py-3 text-[14px] leading-snug" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>{it.note}</div>}
+
+      <div className="mt-6 flex gap-2" aria-label={`Set ${set + 1} av ${it.sets}`}>
+        {Array.from({ length: it.sets }, (_, i) => (
+          <div key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i <= set ? ACCENT : ON_LINE, opacity: i < set ? 0.55 : 1 }} />
+        ))}
+      </div>
+
+      <div className="flex flex-1 flex-col justify-center gap-6 py-6">
+        {!it.bodyweight && (
+          <>
+            <Adjust label={loadUnit(EX[it.id]).label} value={kg} onChange={setKg} step={it.step} hint={it.kg === null ? `Hitta en vikt du klarar med 2–3 reps kvar (${loadUnit(EX[it.id]).label})` : undefined} />
+            <div className="h-px" style={{ background: 'rgb(var(--onpillar) / 0.2)' }} />
+          </>
+        )}
+        <Adjust label={it.unit === 'sek' ? `sekunder · mål ${it.reps[0]}${it.reps[1] !== it.reps[0] ? `–${it.reps[1]}` : ''}` : `reps · mål ${it.reps[0]}–${it.reps[1]}`} value={reps} onChange={setReps} step={it.unit === 'sek' ? 5 : 1} />
+      </div>
+
+      <OnButton onClick={done}>Set {set + 1} klart</OnButton>
+
+      {sheets}
     </div>
   );
 }
