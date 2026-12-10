@@ -486,3 +486,10 @@ describe('Hur vikten anges', () => {
     expect(loadUnit(EX.squat).label).toMatch(/totalt/);
   });
 });
+
+describe('Formtips', () => {
+  it('varje gymövning utom höftrehab har minst tre formtips', async () => {
+    const { FORM } = await import('./form');
+    for (const e of EXERCISES.filter((x) => x.group !== 'Höftrehab' && !x.id.startsWith('c_'))) expect(FORM[e.id]?.length ?? 0, e.id).toBeGreaterThanOrEqual(3);
+  });
+});

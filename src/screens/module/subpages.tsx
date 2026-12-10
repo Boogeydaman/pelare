@@ -256,6 +256,13 @@ export function LibraryDetail({ m }: { m: TrainingModule }) {
           ))}
         </ol>
       </Section>
+      {item.form && item.form.length > 0 && (
+        <Section title="Tänk på för perfekt form">
+          <ul>
+            {item.form.map((t, i) => <li key={i} className="border-t border-rule py-3 text-[16px] leading-snug">{t}</li>)}
+          </ul>
+        </Section>
+      )}
       {(m.id === 'gym' || m.id === 'mobility') && <TechniqueVideos exercise={item.id} name={item.name} />}
       {item.how && item.tips.length > 0 && (
         <Section title="Tänk på">

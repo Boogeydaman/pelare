@@ -1,3 +1,4 @@
+import { FORM } from './form';
 import { Dumbbell } from 'lucide-react';
 import { createElement } from 'react';
 import type { LibraryItem, Metric, SessionLog } from '../../core/types';
@@ -33,7 +34,7 @@ function libraryItem(e: Exercise): LibraryItem {
   if (e.alt?.length) extra.push({ label: 'Ersätts av', value: e.alt.map(link).filter(Boolean).join(', ') });
   if (e.why) extra.push({ label: 'Varför', value: e.why });
   return {
-    id: e.id, name: e.name, group: e.group, tips: e.tips, extra, anim: HOWTO[e.id]?.anim, how: HOWTO[e.id]?.how,
+    id: e.id, name: e.name, group: e.group, tips: e.tips, extra, anim: HOWTO[e.id]?.anim, how: HOWTO[e.id]?.how, form: FORM[e.id],
     meta: `${e.needs.length ? e.needs.map((n) => NEED_NAME[n]).join(' + ') : 'Kroppsvikt'} · ${e.primary.map((m) => MUSCLE_NAME[m].toLowerCase()).join(', ')}`,
   };
 }

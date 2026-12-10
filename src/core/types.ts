@@ -180,6 +180,7 @@ export interface LibraryItem {
   extra?: { label: string; value: string; to?: string }[];
   anim?: string; // stick-figure animation key
   how?: string[]; // step-by-step instructions
+  form?: string[]; // deeper cues for perfect form
 }
 
 export interface QuickStart { id: string; label: string; hint: string; session?: PlannedSession; to?: string }

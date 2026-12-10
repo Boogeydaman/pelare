@@ -8,6 +8,7 @@ import { useCountdown } from '../../shared/ui/hooks';
 import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
 import { Ring, Sheet } from '../../shared/ui/kit';
 import { HOWTO } from './howto';
+import { FORM } from './form';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { useCtx } from '../../core/ctx';
 import { EX, EXERCISES, MUSCLE_NAME, loadUnit } from './exercises';
@@ -270,7 +271,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
           <div className="mt-1 font-serif text-[28px] leading-tight">{next.name}</div>
           <Dim className="num">Set {set + 1} av {next.sets}{next.bodyweight ? '' : ` · ${fmtNum(kg)} kg`} × {reps}{next.unit === 'sek' ? ' s' : ''}</Dim>
         </div>
-        <div className="mt-auto grid w-full grid-cols-2 gap-3">
+        <div className="mt-auto grid w-full grid-cols-3 gap-3">
+          <OnButton ghost onClick={() => rest.add(-Math.min(30, Math.max(0, Math.ceil(rest.left) - 1)))}>−30 s</OnButton>
           <OnButton ghost onClick={() => rest.add(30)}>+30 s</OnButton>
           <OnButton onClick={() => { rest.stop(); setPhase('work'); }}>Kör</OnButton>
         </div>
@@ -312,7 +314,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
         <button onClick={skip} className="min-h-[44px] text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>Hoppa över</button>
       </div>
       <h1 className="mt-1 font-serif text-title">{it.name}</h1>
-      {HOWTO[it.id] && (
+      {(HOWTO[it.id] || FORM[it.id]) && (
         <button onClick={() => setHelp(true)} className="mt-1 flex min-h-[40px] items-center gap-1.5 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
           <Info size={16} aria-hidden="true" /> Hur gör man?
         </button>
@@ -460,6 +462,14 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
               <li key={i} className="flex gap-4 border-t border-rule py-3 text-[16px] leading-snug"><span className="num w-4 shrink-0 text-ink2">{i + 1}</span><span>{t}</span></li>
             ))}
           </ol>
+          {FORM[it.id] && (
+            <>
+              <h3 className="mt-5 text-[13px] font-semibold uppercase tracking-[0.1em] text-ink2">Tänk på för perfekt form</h3>
+              <ul className="mt-1">
+                {FORM[it.id].map((t, i) => <li key={i} className="border-t border-rule py-3 text-[15px] leading-snug">{t}</li>)}
+              </ul>
+            </>
+          )}
           <TechniqueVideos exercise={it.id} name={it.name} />
         </div>
       </Sheet>
