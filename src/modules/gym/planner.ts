@@ -629,3 +629,61 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
   }
   return { items, why };
 }
+
+// ---------------------------------------------------------------- Supersets when time is short
+
+const PUSH: Muscle[] = ['chest', 'front_delt', 'triceps', 'side_delt'];
+const PULL: Muscle[] = ['lats', 'upper_back', 'biceps', 'rear_delt'];
+/** Do two exercises go well together as a superset: no shared main muscle, and not two heavy leg lifts. */
+export function canPair(a: StrengthItem, b: StrengthItem): boolean {
+  const ea = EX[a.id], eb = EX[b.id];
+  if (!ea || !eb) return false;
+  if (ea.primary.some((m) => eb.primary.includes(m))) return false;
+  if (HEAVY_LOWER.has(a.id) && HEAVY_LOWER.has(b.id)) return false;
+  return true;
+}
+/** How well two exercises pair: opposite muscles (push–pull, biceps–triceps, front–back thigh) first. */
+function pairScore(a: StrengthItem, b: StrengthItem): number {
+  const pa = EX[a.id].primary, pb = EX[b.id].primary;
+  const has = (l: Muscle[], g: Muscle[]) => l.some((m) => g.includes(m));
+  const opposite = (has(pa, PUSH) && has(pb, PULL)) || (has(pa, PULL) && has(pb, PUSH))
+    || (pa.includes('quads') && pb.includes('hamstrings')) || (pa.includes('hamstrings') && pb.includes('quads'));
+  const legsAndUpper = has(pa, ['quads', 'hamstrings', 'glutes', 'calves']) !== has(pb, ['quads', 'hamstrings', 'glutes', 'calves']);
+  return (opposite ? 3 : 0) + (legsAndUpper ? 2 : 0) + 1 - Math.abs(a.sets - b.sets) * 0.5;
+}
+
+/**
+ * Supersets for the exercises at `positions` (not started or unfinished): pairs of exercises for different
+ * muscles done back to back with the rest after the pair. Supersets of non-competing muscles take roughly
+ * half the time with about the same strength and muscle gains (Robbins 2010, Weakley 2017; Zhang et al. 2025 meta-analysis) –
+ * pairs for the same muscle cost reps and are not made. Exercises without a partner stay as they are.
+ */
+export function supersetPairs(items: StrengthItem[], positions: number[]): [number, number][] {
+  const free = [...positions];
+  const pairs: [number, number][] = [];
+  while (free.length > 1) {
+    const a = free.shift()!;
+    let best = -1, score = -Infinity;
+    for (const b of free) {
+      if (!canPair(items[a], items[b])) continue;
+      const s = pairScore(items[a], items[b]);
+      if (s > score) { score = s; best = b; }
+    }
+    if (best >= 0) { pairs.push([a, best]); free.splice(free.indexOf(best), 1); }
+  }
+  return pairs;
+}
+
+/** Minutes for exercises done one by one vs. as these supersets (work ~40 s a set, rest after the pair). */
+export function supersetMinutes(items: StrengthItem[], positions: number[], pairs: [number, number][]): { before: number; after: number } {
+  const set = (i: StrengthItem) => (i.unit === 'sek' ? i.reps[0] : 40);
+  const single = (i: StrengthItem) => i.sets * (set(i) + i.restSec);
+  const before = positions.reduce((a, p) => a + single(items[p]), 0);
+  const paired = new Set(pairs.flat());
+  const after = pairs.reduce((a, [x, y]) => {
+    const A = items[x], B = items[y];
+    const rest = Math.max(A.restMin ?? A.restSec, B.restMin ?? B.restSec);
+    return a + Math.max(A.sets, B.sets) * (set(A) + set(B) + 15 + rest);
+  }, 0) + positions.filter((p) => !paired.has(p)).reduce((a, p) => a + single(items[p]), 0);
+  return { before: Math.round(before / 60), after: Math.round(after / 60) };
+}

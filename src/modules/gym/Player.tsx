@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Check, ChevronLeft, Info, ListOrdered, Minus, Plus } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronLeft, Info, ListOrdered, Minus, Plus, Timer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beep, unlockAudio } from '../../shared/ui/sound';
 import { fmtClock, fmtNum, vibrate } from '../../core/format';
@@ -6,7 +6,7 @@ import type { ExerciseResult, Feel, StrengthItem } from '../../core/types';
 import { Dim, ON, ON_DIM, ON_LINE, OnButton, RoundButton, ACCENT, ON_ACCENT } from '../../shared/player/parts';
 import { useCountdown } from '../../shared/ui/hooks';
 import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
-import { Ring, Sheet } from '../../shared/ui/kit';
+import { Primary, Ring, Sheet } from '../../shared/ui/kit';
 import { HOWTO } from './howto';
 import { FORM } from './form';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
@@ -16,10 +16,10 @@ import { canDo } from './equipment';
 import { Form as CustomForm, registerCustom, type CustomExercise } from './custom';
 import { saveCustomExercises, useCustomExercises } from '../../core/db';
 import { TextInput } from '../../shared/ui/fields';
-import { adjustKg, equipmentAt, extraExercises, similar, swapItem } from './planner';
+import { adjustKg, canPair, equipmentAt, extraExercises, similar, supersetMinutes, supersetPairs, swapItem } from './planner';
 import type { PlayerProps } from '../types';
 
-interface Saved { ex: number; set: number; phase: 'work' | 'feel' | 'extra'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean }
+interface Saved { ex: number; set: number; phase: 'work' | 'feel' | 'extra'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean; pairs?: [number, number][]; skipped?: number[] }
 
 /** Move the exercise at position `j` to position `now`; the ones in between shift one step later. */
 export function moveTo<T>(list: T[], j: number, now: number): T[] {
@@ -49,6 +49,12 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const [added, setAdded] = useState<StrengthItem[]>(saved?.added ?? []);
   const [asked, setAsked] = useState(saved?.asked ?? false);
   const [noExtra, setNoExtra] = useState(false);
+  // Supersets (positions done back to back, rest after the pair) and exercises skipped on purpose.
+  const [pairs, setPairs] = useState<[number, number][]>(saved?.pairs ?? []);
+  const [skipped, setSkipped] = useState<number[]>(saved?.skipped ?? []);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [ssOpen, setSsOpen] = useState(false);
+  const nextKg = useRef<Record<number, number>>({});
   const base = useMemo(() => [...(plan.content.kind === 'strength' ? plan.content.items : []), ...added], [plan, added]);
   const [order, setOrder] = useState<number[]>(saved?.order ?? base.map((_, i) => i));
   const items: StrengthItem[] = useMemo(() => order.map((k) => base[k]).filter(Boolean)
@@ -64,8 +70,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
   // Save after every change so a locked phone or reload does not lose the session.
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, kg, reps, results, swaps, warm, order, added, asked } })); } catch { /* ignore */ }
-  }, [storageKey, ex, set, phase, kg, reps, results, swaps, warm, order, added, asked]);
+    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, kg, reps, results, swaps, warm, order, added, asked, pairs, skipped } })); } catch { /* ignore */ }
+  }, [storageKey, ex, set, phase, kg, reps, results, swaps, warm, order, added, asked, pairs, skipped]);
   const onFinish: typeof finishOuter = (data) => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } finishOuter(data); };
   const [help, setHelp] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
@@ -100,25 +106,41 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
   if (!it) return null;
 
+  const partnerOf = (p: number) => { const pr = pairs.find((x) => x.includes(p)); return pr ? (pr[0] === p ? pr[1] : pr[0]) : -1; };
+  const isOpen = (p: number, res: ExerciseResult[]) => !!items[p] && !skipped.includes(p) && (res[p]?.sets.length ?? 0) < items[p].sets;
+  const pairRest = (a: number, b: number) => Math.max(items[a].restMin ?? items[a].restSec, items[b].restMin ?? items[b].restSec);
+  /** After a set (or the last set's feel question): in a superset, straight on to the partner if it is a set
+   *  behind, otherwise rest and then the partner; alone, rest and the next set. */
+  const route = (res: ExerciseResult[], stayRest: number) => {
+    const p = partnerOf(ex);
+    if (p >= 0 && isOpen(p, res)) {
+      const behind = (res[p]?.sets.length ?? 0) < (res[ex]?.sets.length ?? 0);
+      goTo(p, res);
+      if (behind) { setFlash(`Superset: direkt vidare till ${items[p].name} – ingen vila emellan.`); setPhase('work'); return; }
+      setFlash(null); setPhase('rest'); rest.start(pairRest(ex, p)); return;
+    }
+    setFlash(null); setPhase('rest'); rest.start(p >= 0 ? pairRest(ex, p) : stayRest);
+  };
   const done = () => {
     vibrate(30);
     unlockAudio();
-    setResults((r) => r.map((x, i) => (i === ex ? { ...x, sets: [...x.sets, { kg: it.bodyweight ? 0 : kg, reps }] } : x)));
-    if (set + 1 < it.sets) {
-      setSet(set + 1);
-      setAdjusted(null);
-      const check = set === 0 && !it.bodyweight && kg > 0 && it.unit !== 'sek' && reps <= 15;
-      if (check) setPhase('check'); else { setPhase('rest'); rest.start(it.restSec); }
-    } else setPhase('feel');
+    const res = results.map((x, i) => (i === ex ? { ...x, sets: [...x.sets, { kg: it.bodyweight ? 0 : kg, reps }] } : x));
+    setResults(res);
+    delete nextKg.current[ex];
+    setAdjusted(null);
+    if (set + 1 >= it.sets) { setPhase('feel'); return; }
+    setSet(set + 1);
+    const check = set === 0 && !it.bodyweight && kg > 0 && it.unit !== 'sek' && reps <= 15;
+    if (check) setPhase('check'); else route(res, it.restSec);
   };
 
   /** The answer to "how many reps were left?" after the first set. */
   const checked = (left: number | null) => {
     if (left !== null) {
       const w = adjustKg(kg, results[ex]?.sets[0]?.reps ?? reps, left, it.target ?? it.reps[0], it.step);
-      if (w !== null) { setKg(w); setAdjusted(`${w > kg ? 'Höjt' : 'Sänkt'} till ${fmtNum(w)} kg – du hade ${left >= 5 ? '4 eller fler' : left} reps kvar, målet är 2–3.`); }
+      if (w !== null) { setKg(w); nextKg.current[ex] = w; setAdjusted(`${it.name}: ${w > kg ? 'höjt' : 'sänkt'} till ${fmtNum(w)} kg – du hade ${left >= 5 ? '4 eller fler' : left} reps kvar, målet är 2–3.`); }
     }
-    setPhase('rest'); rest.start(it.restSec);
+    route(results, it.restSec);
   };
 
   /** Go to an exercise, continuing where it was left (a skipped one starts from set 1). */
@@ -126,11 +148,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     const n = items[j];
     const doneSets = res[j]?.sets ?? [];
     setEx(j); setSet(Math.min(doneSets.length, n.sets - 1));
-    setKg(doneSets.length ? doneSets[doneSets.length - 1].kg : n.kg ?? 20); setReps(n.target ?? n.reps[0]);
+    setKg(nextKg.current[j] ?? (doneSets.length ? doneSets[doneSets.length - 1].kg : n.kg ?? 20)); setReps(n.target ?? n.reps[0]);
   };
   /** The next exercise not yet done after `from` (exercises done before going back are passed by). */
   const nextAfter = (from: number, res: ExerciseResult[]) => {
-    for (let j = from + 1; j < items.length; j++) if ((res[j]?.sets.length ?? 0) < items[j].sets) return j;
+    for (let j = from + 1; j < items.length; j++) if ((res[j]?.sets.length ?? 0) < items[j].sets && !skipped.includes(j)) return j;
     return -1;
   };
   // Gym sessions can get one or two extra exercises at the end (not the hip rehab or the short ab sessions).
@@ -142,16 +164,18 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const feel = (f: Feel) => {
     const updated = results.map((x, i) => (i === ex ? { ...x, feel: f } : x));
     setResults(updated);
-    const j = nextAfter(ex, updated);
+    const p = partnerOf(ex);
+    if (p >= 0 && isOpen(p, updated)) { route(updated, 90); return; }
+    const j = nextAfter(p >= 0 ? Math.min(ex, p) : ex, updated);
     if (j < 0) { end(updated); return; }
     goTo(j, updated);
     setPhase('rest'); rest.start(90);
   };
   /** Extra time: the coach adds one or two exercises for what lags this week. */
-  const extend = (minutes: number | null) => {
+  const extend = (minutes: number | null, superset = false) => {
     setAsked(true);
     if (minutes === null || !ctx) { onFinish({ kind: 'strength', exercises: results.filter((x) => x.sets.length) }); return; }
-    const x = extraExercises(ctx, results, minutes);
+    const x = extraExercises(ctx, results, superset ? 20 : minutes);
     if (!x.items.length) { setNoExtra(true); return; }
     const from = base.length;
     const more = x.items.map((it, k) => ({ ...it, note: [x.why[k], it.note].filter(Boolean).join(' ') }));
@@ -159,6 +183,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     setOrder([...order, ...more.map((_, k) => from + k)]);
     const res = [...results, ...more.map((i) => ({ id: i.id, name: i.name, sets: [], unit: i.unit === 'sek' ? 'sek' as const : undefined, range: i.reps }))];
     setResults(res);
+    // Two extra exercises in about ten minutes: done as a superset when they train different muscles.
+    if (superset && more.length === 2 && canPair(more[0], more[1])) setPairs([...pairs, [from, from + 1]]);
     const n = more[0];
     setEx(items.length); setSet(0); setKg(n.kg ?? 20); setReps(n.target ?? n.reps[0]);
     setPhase('rest'); rest.start(60);
@@ -186,6 +212,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     setMakeOwn(null);
     if (mode === 'swap') swapTo(e.id); else addExercise(e.id);
   };
+  // Short on time: the rest of the session as supersets.
+  const leftPos = items.map((_, i) => i).filter((i) => i >= ex && isOpen(i, results) && partnerOf(i) < 0);
+  const ssPlan = supersetPairs(items, leftPos);
+  const ssTime = supersetMinutes(items, leftPos, ssPlan);
+  const startSupersets = () => { setPairs([...pairs, ...ssPlan]); setSsOpen(false); setListOpen(false); };
   const eqToday = ctx ? equipmentAt(ctx.profile, ctx.checkin.place) : null;
   const addable = eqToday ? EXERCISES.filter((e) => canDo(e, eqToday) && e.group !== 'Höftrehab' && !items.some((i) => i.id === e.id)
     && (!query.trim() || `${e.name} ${e.group} ${e.primary.map((m) => MUSCLE_NAME[m]).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))) : [];
@@ -200,7 +231,10 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   };
 
   const skip = () => {
-    const j = nextAfter(ex, results);
+    setSkipped([...skipped, ex]);
+    const p = partnerOf(ex);
+    if (p >= 0 && isOpen(p, results)) { goTo(p, results); setFlash(null); setPhase('work'); return; }
+    const j = nextAfter(p >= 0 ? Math.min(ex, p) : ex, results);
     if (j < 0) { end(results); return; }
     goTo(j, results); setPhase('work');
   };
@@ -237,8 +271,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
             <h1 className="mt-2 font-serif text-title">Har du extra tid?</h1>
             <Dim className="mt-2 text-[15px] leading-snug">Coachen lägger till en eller två övningar för det som ligger efter veckans mål – aldrig något du redan tränat i dag.</Dim>
             <div className="mt-auto flex flex-col gap-3">
-              {([[10, 'Ja, cirka 10 minuter', 'En övning till'], [20, 'Ja, cirka 20 minuter', 'Två övningar till']] as const).map(([m, t, h]) => (
-                <button key={m} onClick={() => extend(m)} className="flex h-[72px] items-center justify-between rounded-2xl px-6 text-left transition active:scale-[0.98]"
+              {([[10, 'Ja, cirka 10 minuter', 'En övning till', false], [10, 'Ja, cirka 10 minuter', 'Två som superset', true], [20, 'Ja, cirka 20 minuter', 'Två övningar till', false]] as const).map(([m, t, h, ss]) => (
+                <button key={h} onClick={() => extend(m, ss)} className="flex h-[72px] items-center justify-between rounded-2xl px-6 text-left transition active:scale-[0.98]"
                   style={{ border: '1.5px solid rgb(var(--onpillar) / 0.4)' }}>
                   <span className="text-[20px] font-semibold">{t}</span>
                   <span className="text-[14px]" style={{ color: ON_DIM }}>{h}</span>
@@ -326,9 +360,19 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
           </button>
         )}
         <button onClick={() => setListOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
-          <ListOrdered size={16} aria-hidden="true" /> Kommande ({items.length - ex - 1})
+          <ListOrdered size={16} aria-hidden="true" /> Kommande ({items.filter((_, i) => i !== ex && isOpen(i, results)).length})
         </button>
+        {ssPlan.length > 0 && (
+          <button onClick={() => setSsOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+            <Timer size={16} aria-hidden="true" /> Ont om tid?
+          </button>
+        )}
       </div>
+      {(flash || partnerOf(ex) >= 0) && (
+        <div className="mt-2 rounded-2xl px-4 py-2 text-[14px] leading-snug" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+          {flash ?? `Superset med ${items[partnerOf(ex)].name} – varannan set, vila efter paret.`}
+        </div>
+      )}
       {set === 0 && it.warmup && it.warmup.length > 0 && !warm[`${ex}:done`] && (
         <div className="mt-3 rounded-2xl px-4 py-3" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
           <div className="flex items-baseline justify-between">
@@ -408,22 +452,45 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
       <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Passets övningar">
         <ol className="pb-4">
-          {set === 0 && items.length - ex > 1 && <li className="pb-2 text-[14px] text-ink2">Upptagen maskin? Tryck på en senare övning för att köra den nu – den här kommer direkt efter.</li>}
+          {set === 0 && items.length - ex > 1 && pairs.length === 0 && <li className="pb-2 text-[14px] text-ink2">Upptagen maskin? Tryck på en senare övning för att köra den nu – den här kommer direkt efter.</li>}
           {items.map((x, i) => (
-            <li key={i} onClick={() => doNow(i)} role={i > ex && set === 0 ? 'button' : undefined} className={`flex items-center justify-between gap-3 border-t border-rule py-3 ${i === ex ? 'font-semibold' : ''} ${i > ex && set === 0 ? 'cursor-pointer' : ''}`}>
+            <li key={i} onClick={() => { if (pairs.length === 0) doNow(i); }} role={i > ex && set === 0 && pairs.length === 0 ? 'button' : undefined} className={`flex items-center justify-between gap-3 border-t border-rule py-3 ${i === ex ? 'font-semibold' : ''} ${i > ex && set === 0 ? 'cursor-pointer' : ''}`}>
               <span className="flex items-center gap-3">
                 <span className="num w-5 text-ink2">{i !== ex && (results[i]?.sets.length ?? 0) >= x.sets ? <Check size={16} aria-label="Klar" /> : i + 1}</span>
                 <span>
-                  <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}{i > ex && set === 0 ? <span className="ml-2 text-[13px] font-medium underline underline-offset-4">Kör nu</span> : null}</span>
+                  <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}{i > ex && set === 0 && pairs.length === 0 ? <span className="ml-2 text-[13px] font-medium underline underline-offset-4">Kör nu</span> : null}{partnerOf(i) >= 0 ? <span className="ml-2 text-[12px] font-normal text-ink2">superset med {partnerOf(i) + 1}</span> : null}</span>
                   <span className="num block text-[13px] font-normal text-ink2">{x.sets} set × {x.reps[0]}{x.reps[1] !== x.reps[0] ? `–${x.reps[1]}` : ''}{x.unit === 'sek' ? ' s' : ''}{x.kg ? ` · ${fmtNum(x.kg)} ${loadUnit(EX[x.id]).short}` : ''}</span>
                 </span>
               </span>
             </li>
           ))}
         </ol>
+        {ssPlan.length > 0 && (
+          <button onClick={() => { setListOpen(false); setSsOpen(true); }} className="mb-3 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full border border-rule text-[15px] font-medium">
+            <Timer size={16} aria-hidden="true" /> Ont om tid? Kör resten som superset
+          </button>
+        )}
         <button onClick={() => { setListOpen(false); setAddOpen(true); }} className="mb-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full border border-rule text-[15px] font-medium">
           <Plus size={16} aria-hidden="true" /> Lägg till en övning i passet
         </button>
+      </Sheet>
+
+      <Sheet open={ssOpen} onClose={() => setSsOpen(false)} title="Kör resten som superset">
+        <div className="pb-4">
+          <p className="text-[15px] leading-snug text-ink2">Två övningar för olika muskler direkt efter varandra, med vilan efter paret. Samma set och vikter – det tar ungefär halva tiden och ger i studier lika bra resultat.</p>
+          <ol className="mt-3">
+            {ssPlan.map(([a, b]) => (
+              <li key={`${a}-${b}`} className="border-t border-rule py-3 text-[16px]">
+                <span className="font-medium">{items[a].name}</span> <span className="text-ink2">+</span> <span className="font-medium">{items[b].name}</span>
+              </li>
+            ))}
+            {leftPos.filter((p) => !ssPlan.flat().includes(p)).map((p) => (
+              <li key={p} className="border-t border-rule py-3 text-[15px] text-ink2">{items[p].name} – ensam, passar inte ihop med någon av de andra</li>
+            ))}
+          </ol>
+          <p className="num mt-2 text-[15px]">Ungefär {ssTime.after} min i stället för {ssTime.before} min.</p>
+          <div className="mt-4"><Primary kind="gym" onClick={startSupersets}>Kör som superset</Primary></div>
+        </div>
       </Sheet>
 
       <Sheet open={addOpen} onClose={() => setAddOpen(false)} title="Lägg till en övning">

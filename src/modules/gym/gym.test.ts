@@ -493,3 +493,23 @@ describe('Formtips', () => {
     for (const e of EXERCISES.filter((x) => x.group !== 'Höftrehab' && !x.id.startsWith('c_'))) expect(FORM[e.id]?.length ?? 0, e.id).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('Superset', () => {
+  const prof = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-02T10:00:00' } }, createdAt: '2026-11-01' } as unknown as Profile;
+  const ctx: ModuleCtx = { profile: prof, logs: [], tests: [], now: new Date('2026-12-08T17:00:00'), checkin: { date: '2026-12-08', feeling: 'okej', minutes: 60, place: 'gym' } };
+  it('paras bara övningar för olika muskler – press med drag, aldrig två tunga benlyft – och tiden blir kortare', async () => {
+    const { supersetPairs, supersetMinutes } = await import('./planner');
+    for (const tpl of PROGRAM_BY_ID.rolling.sessions) {
+      const p = build(ctx, tpl);
+      if (p.content.kind !== 'strength') continue;
+      const items = p.content.items;
+      const pos = items.map((_, i) => i);
+      const pairs = supersetPairs(items, pos);
+      for (const [a, b] of pairs) {
+        expect(EX[items[a].id].primary.some((m) => EX[items[b].id].primary.includes(m)), `${tpl.title}: ${items[a].name} + ${items[b].name}`).toBe(false);
+      }
+      if (pairs.length) { const t = supersetMinutes(items, pos, pairs); expect(t.after).toBeLessThan(t.before); }
+    }
+  });
+});
