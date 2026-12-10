@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Feel, Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { DISTANCE, STAGES, afterProgram, ahead, entryWeek, startForWeek, programWeek, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
+import { DISTANCE, STAGES, weekSwaps, afterProgram, ahead, entryWeek, startForWeek, programWeek, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
 
 const NOW = new Date('2026-11-20T17:00:00');
 const ago = (d: number) => new Date(NOW.getTime() - d * 864e5).toISOString();
@@ -163,3 +163,29 @@ describe('Nytt program tar vid där du är', () => {
     expect(entryWeek('10k', p, [], now).week).toBe(0);
   });
 });
+
+describe('Byta dagens löppass', () => {
+  const p = { goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { run: { programId: '5k', startedAt: '2026-11-23T08:00:00' } }, createdAt: '2026-01-01' } as unknown as Profile;
+  const r = (iso: string, type: string, minutes: number): SessionLog => ({ id: iso, module: 'run', type, title: type, startedAt: iso, minutes, data: { kind: 'run', distanceKm: 5 } });
+  const logs = [r('2026-12-07T17:00:00', 'easy', 30), r('2026-12-03T17:00:00', 'intervals', 31), r('2026-12-01T17:00:00', 'long', 40), r('2026-11-28T17:00:00', 'easy', 30)];
+  const at = (iso: string, l = logs): ModuleCtx => ({ profile: p, logs: l, tests: [], now: new Date(iso), checkin: { date: iso.slice(0, 10), feeling: 'okej', minutes: 60, place: 'gym' } });
+  it('intervaller föreslås – långpasset går att ta i dag i stället, och veckan tar intervallerna sedan', () => {
+    const c = at('2026-12-09T17:00:00');
+    const today = next(c);
+    expect(today.type).toBe('intervals');
+    const swaps = weekSwaps(c, today);
+    const lp = swaps.find((x) => x.session.type === 'long');
+    expect(lp).toBeTruthy();
+    expect(lp!.blocked).toBeUndefined();
+    // Long run done today: next time the week offers the intervals.
+    const after = at('2026-12-11T17:00:00', [r('2026-12-09T17:00:00', 'long', 44), ...logs]);
+    expect(next(after).type).toBe('intervals');
+  });
+  it('hårda pass spärras dagen efter ett löppass', () => {
+    const c = at('2026-12-08T17:00:00');
+    const hard = weekSwaps(c, easyToday(c)).find((x) => x.session.type === 'intervals');
+    expect(hard?.blocked).toMatch(/dagen efter/);
+  });
+});
+const easyToday = (c: ModuleCtx) => ({ ...next(c), type: 'easy' });

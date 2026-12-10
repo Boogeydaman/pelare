@@ -54,11 +54,16 @@ export function CustomExercisePage() {
   } : undefined} />;
 }
 
-function Form({ existing, onSave, onDelete }: { existing?: CustomExercise; onSave: (e: CustomExercise) => void; onDelete?: () => void }) {
+/**
+ * The form for your own exercise. `inline` = inside a sheet during a session (no page around it), with
+ * `preset` filled in from the exercise you are on.
+ */
+export function Form({ existing, onSave, onDelete, inline, preset }: { existing?: CustomExercise; onSave: (e: CustomExercise) => void; onDelete?: () => void; inline?: boolean; preset?: { group: Group; muscles: Muscle[]; needs: Need[] } }) {
   const [name, setName] = useState(existing?.name ?? '');
-  const [group, setGroup] = useState<Group>(existing?.group ?? 'Bröst');
-  const [muscles, setMuscles] = useState<Muscle[]>(existing?.primary ?? []);
-  const [needs, setNeeds] = useState<Need[]>(existing?.needs ?? []);
+  const [group, setGroup] = useState<Group>(existing?.group ?? preset?.group ?? 'Bröst');
+  const [muscles, setMuscles] = useState<Muscle[]>(existing?.primary ?? preset?.muscles ?? []);
+  const [needs, setNeeds] = useState<Need[]>(existing?.needs ?? preset?.needs ?? []);
+  const [oneDb, setOneDb] = useState(existing?.oneDb ?? false);
   const [lo, setLo] = useState(String(existing?.reps[0] ?? 8));
   const [hi, setHi] = useState(String(existing?.reps[1] ?? 12));
   const [step, setStep] = useState(String(existing?.step ?? 2.5).replace('.', ','));
@@ -74,14 +79,13 @@ function Form({ existing, onSave, onDelete }: { existing?: CustomExercise; onSav
     const c = cue.trim() || steps[0] || name.trim();
     onSave({
       id: existing?.id ?? `c_${uid()}`, custom: true, name: name.trim(), group, primary: muscles, secondary: [], needs,
-      compound: muscles.length > 1, reps: [r0, r1], step: kg, rest: muscles.length > 1 ? 120 : 75,
+      compound: muscles.length > 1, reps: [r0, r1], step: kg, rest: muscles.length > 1 ? 120 : 75, oneDb: needs.includes('dumbbell') && oneDb,
       cue: c, tips: ['Kontrollerad nedfart', 'Sista setet nära failure', 'Logga varje pass så följer appen din utveckling'], how: steps.length ? steps : [c],
       why: 'Din egen övning.',
     });
   };
 
-  return (
-    <Page kicker="Gym" kind="gym" title={existing ? 'Ändra övning' : 'Egen övning'} back="/gym/bibliotek">
+  const body = (
       <div className="flex flex-col gap-6">
         <Field label="Namn"><TextInput value={name} onChange={setName} placeholder="t.ex. Landmine press" ariaLabel="Namn" /></Field>
         <div>
@@ -96,6 +100,12 @@ function Form({ existing, onSave, onDelete }: { existing?: CustomExercise; onSav
           <div className="mb-1 text-[14px] text-ink2">Utrustning (inget valt = kroppsvikt)</div>
           <OptionList multi value={needs} options={NEEDS} onChange={(v) => setNeeds((l) => toggle(l, v))} />
         </div>
+        {needs.includes('dumbbell') && (
+          <div>
+            <div className="mb-1 text-[14px] text-ink2">Hur många hantlar?</div>
+            <OptionList value={oneDb ? 'one' : 'two'} options={[{ value: 'two', label: 'Två – vikten anges per hantel' }, { value: 'one', label: 'En – vikten är den hanteln' }]} onChange={(v) => setOneDb(v === 'one')} />
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-3">
           <Field label="Reps från"><NumberInput value={lo} onChange={setLo} ariaLabel="Reps från" /></Field>
           <Field label="till"><NumberInput value={hi} onChange={setHi} ariaLabel="Reps till" /></Field>
@@ -115,8 +125,9 @@ function Form({ existing, onSave, onDelete }: { existing?: CustomExercise; onSav
         )}
         <p className="pb-6 text-[13px] text-ink2">Din övning hamnar i biblioteket och dyker upp som alternativ när du byter övning under ett pass med samma muskler. Vikter och rekord följs som för alla andra övningar.</p>
       </div>
-    </Page>
   );
+  if (inline) return body;
+  return <Page kicker="Gym" kind="gym" title={existing ? 'Ändra övning' : 'Egen övning'} back="/gym/bibliotek">{body}</Page>;
 }
 
 /** Top of the gym library: add your own. */

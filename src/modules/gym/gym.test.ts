@@ -476,3 +476,13 @@ describe('Samma pass från kvällen före till morgonen', () => {
     expect(pick('2026-12-08T12:00:00')).toBe(t);
   });
 });
+
+describe('Hur vikten anges', () => {
+  it('hantlar per hantel, enarmsövningar en hantel, skivstång totalt', async () => {
+    const { loadUnit } = await import('./exercises');
+    expect(loadUnit(EX.db_press).label).toBe('kg per hantel');
+    expect(loadUnit(EX.db_row).label).toBe('kg – en hantel');
+    expect(loadUnit(EX.goblet_squat).label).toBe('kg – en hantel');
+    expect(loadUnit(EX.squat).label).toMatch(/totalt/);
+  });
+});

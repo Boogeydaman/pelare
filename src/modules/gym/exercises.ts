@@ -36,6 +36,23 @@ export interface Exercise {
   harder?: string;
   alt?: string[]; // substitutes in order, when equipment is missing
   why?: string; // why it is in the library (source)
+  /** Dumbbell exercise done with a single dumbbell (goblet squat, one-arm row): the weight is that one. */
+  oneDb?: boolean;
+}
+
+/** Dumbbell exercises held with one dumbbell. */
+const ONE_DB = new Set(['goblet_squat', 'db_row', 'db_oh_triceps']);
+
+/**
+ * How the weight is counted, so it is clear what to enter: per dumbbell for two dumbbells, the one
+ * dumbbell, the total with the bar for barbells, the number on the stack for machines and cables.
+ */
+export function loadUnit(ex: Exercise | undefined): { label: string; short: string } {
+  if (!ex) return { label: 'kg', short: 'kg' };
+  if (ex.needs.includes('dumbbell')) return ex.oneDb || ONE_DB.has(ex.id) ? { label: 'kg – en hantel', short: 'kg' } : { label: 'kg per hantel', short: 'kg/hantel' };
+  if (ex.needs.includes('barbell')) return { label: 'kg totalt, med stången', short: 'kg' };
+  if (ex.needs.includes('machine') || ex.needs.includes('cable')) return { label: 'kg på maskinen', short: 'kg' };
+  return { label: 'kg extra vikt', short: 'kg' };
 }
 
 const E = (e: Exercise) => e;

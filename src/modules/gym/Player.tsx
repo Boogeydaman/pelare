@@ -10,7 +10,11 @@ import { Ring, Sheet } from '../../shared/ui/kit';
 import { HOWTO } from './howto';
 import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { useCtx } from '../../core/ctx';
-import { EX, MUSCLE_NAME } from './exercises';
+import { EX, EXERCISES, MUSCLE_NAME, loadUnit } from './exercises';
+import { canDo } from './equipment';
+import { Form as CustomForm, registerCustom, type CustomExercise } from './custom';
+import { saveCustomExercises, useCustomExercises } from '../../core/db';
+import { TextInput } from '../../shared/ui/fields';
 import { adjustKg, equipmentAt, extraExercises, similar, swapItem } from './planner';
 import type { PlayerProps } from '../types';
 
@@ -65,6 +69,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const [help, setHelp] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  // Add an exercise during the session, or make your own (saved for later sessions too).
+  const [addOpen, setAddOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [makeOwn, setMakeOwn] = useState<null | 'swap' | 'add'>(null);
+  const customList = useCustomExercises();
   const options = useMemo(() => (ctx && items[ex] ? similar(items[ex].id, equipmentAt(ctx.profile, ctx.checkin.place)) : []), [ctx, items, ex]);
   const swapTo = (id: string) => {
     const next = { ...swaps, [order[ex]]: id };
@@ -156,6 +165,29 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   /** Back to an earlier exercise that is not done – skipped by mistake, or left halfway. */
   const prevOpen = (() => { for (let j = ex - 1; j >= 0; j--) if ((results[j]?.sets.length ?? 0) < items[j].sets) return j; return -1; })();
   const back = () => { if (prevOpen >= 0 && set === 0) goTo(prevOpen, results); };
+
+  /** An extra exercise last in the session (3 sets, its own target from your history). */
+  const addExercise = (id: string) => {
+    const n = swapItem({ ...items[ex], sets: 3 }, id, ctx?.logs ?? []);
+    if (!n) return;
+    const from = base.length;
+    setAdded([...added, n]);
+    setOrder([...order, from]);
+    setResults([...results, { id: n.id, name: n.name, sets: [], unit: n.unit === 'sek' ? 'sek' : undefined, range: n.reps }]);
+    setAddOpen(false); setQuery('');
+  };
+  /** Your own exercise: saved with the others (library, swap lists, later sessions), then used right away. */
+  const saveOwn = async (e: CustomExercise) => {
+    const list = [...(customList ?? []).filter((x) => x.id !== e.id), e];
+    registerCustom(list);
+    await saveCustomExercises(list);
+    const mode = makeOwn;
+    setMakeOwn(null);
+    if (mode === 'swap') swapTo(e.id); else addExercise(e.id);
+  };
+  const eqToday = ctx ? equipmentAt(ctx.profile, ctx.checkin.place) : null;
+  const addable = eqToday ? EXERCISES.filter((e) => canDo(e, eqToday) && e.group !== 'Höftrehab' && !items.some((i) => i.id === e.id)
+    && (!query.trim() || `${e.name} ${e.group} ${e.primary.map((m) => MUSCLE_NAME[m]).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))) : [];
 
   /** Do a later exercise now (the machine is busy); the current one comes right after. */
   const doNow = (j: number) => {
@@ -345,7 +377,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
       <div className="flex flex-1 flex-col justify-center gap-6 py-6">
         {!it.bodyweight && (
           <>
-            <Adjust label="kg" value={kg} onChange={setKg} step={it.step} hint={it.kg === null ? 'Hitta en vikt du klarar med 2–3 reps kvar' : undefined} />
+            <Adjust label={loadUnit(EX[it.id]).label} value={kg} onChange={setKg} step={it.step} hint={it.kg === null ? `Hitta en vikt du klarar med 2–3 reps kvar (${loadUnit(EX[it.id]).label})` : undefined} />
             <div className="h-px" style={{ background: 'rgb(var(--onpillar) / 0.2)' }} />
           </>
         )}
@@ -366,6 +398,9 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
               <ArrowLeftRight size={18} className="shrink-0 text-ink2" aria-hidden="true" />
             </button>
           ))}
+          <button onClick={() => { setSwapOpen(false); setMakeOwn('swap'); }} className="mt-2 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full border border-rule text-[15px] font-medium">
+            <Plus size={16} aria-hidden="true" /> Finns inte här? Skapa en egen övning
+          </button>
         </div>
       </Sheet>
 
@@ -378,12 +413,43 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
                 <span className="num w-5 text-ink2">{i !== ex && (results[i]?.sets.length ?? 0) >= x.sets ? <Check size={16} aria-label="Klar" /> : i + 1}</span>
                 <span>
                   <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}{i > ex && set === 0 ? <span className="ml-2 text-[13px] font-medium underline underline-offset-4">Kör nu</span> : null}</span>
-                  <span className="num block text-[13px] font-normal text-ink2">{x.sets} set × {x.reps[0]}{x.reps[1] !== x.reps[0] ? `–${x.reps[1]}` : ''}{x.unit === 'sek' ? ' s' : ''}{x.kg ? ` · ${fmtNum(x.kg)} kg` : ''}</span>
+                  <span className="num block text-[13px] font-normal text-ink2">{x.sets} set × {x.reps[0]}{x.reps[1] !== x.reps[0] ? `–${x.reps[1]}` : ''}{x.unit === 'sek' ? ' s' : ''}{x.kg ? ` · ${fmtNum(x.kg)} ${loadUnit(EX[x.id]).short}` : ''}</span>
                 </span>
               </span>
             </li>
           ))}
         </ol>
+        <button onClick={() => { setListOpen(false); setAddOpen(true); }} className="mb-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full border border-rule text-[15px] font-medium">
+          <Plus size={16} aria-hidden="true" /> Lägg till en övning i passet
+        </button>
+      </Sheet>
+
+      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title="Lägg till en övning">
+        <div className="pb-4">
+          <p className="mb-3 text-[15px] text-ink2">Den läggs sist i passet. Vill du köra den direkt: öppna Kommande och tryck Kör nu.</p>
+          <TextInput value={query} onChange={setQuery} placeholder="Sök, t.ex. curl eller bröst" ariaLabel="Sök övning" />
+          <div className="mt-2 max-h-[40vh] overflow-y-auto">
+            {addable.slice(0, 40).map((o) => (
+              <button key={o.id} onClick={() => addExercise(o.id)} className="flex min-h-[56px] w-full items-center justify-between gap-3 border-t border-rule py-2 text-left">
+                <span>
+                  <span className="block text-[16px] font-medium">{o.name}</span>
+                  <span className="block text-[13px] text-ink2">{o.primary.map((m) => MUSCLE_NAME[m]).join(', ')}</span>
+                </span>
+                <Plus size={18} className="shrink-0 text-ink2" aria-hidden="true" />
+              </button>
+            ))}
+            {addable.length === 0 && <p className="py-3 text-[15px] text-ink2">Ingen övning matchar.</p>}
+          </div>
+          <button onClick={() => { setAddOpen(false); setMakeOwn('add'); }} className="mt-3 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full border border-rule text-[15px] font-medium">
+            <Plus size={16} aria-hidden="true" /> Finns inte här? Skapa en egen övning
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={makeOwn !== null} onClose={() => setMakeOwn(null)} title="Egen övning">
+        <div className="max-h-[70vh] overflow-y-auto">
+          {makeOwn && <CustomForm inline onSave={saveOwn} preset={makeOwn === 'swap' && EX[it.id] ? { group: EX[it.id].group, muscles: EX[it.id].primary, needs: EX[it.id].needs } : undefined} />}
+        </div>
       </Sheet>
 
       <Sheet open={help} onClose={() => setHelp(false)} title={it.name}>

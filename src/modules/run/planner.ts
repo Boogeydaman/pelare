@@ -232,12 +232,12 @@ export function testDistance(km: number): PlannedSession {
   ], 'hårt');
 }
 
-function distanceSession(ctx: ModuleCtx, g: Guard): PlannedSession | null {
+function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSession | null {
   const d = distanceWeek(ctx);
   if (!d) return null;
   const p = DISTANCE[d.id];
   const head = `Vecka ${d.index + 1} av ${p.weeks.length} i ${p.name}.`;
-  const slot = d.left[0] ?? 'easy';
+  const slot = chosen ?? d.left[0] ?? 'easy';
   const extra = d.left.length === 0;
   let s: PlannedSession;
   if (slot === 'long' && d.week.long === 'test') s = testDistance(p.km);
@@ -424,3 +424,42 @@ export function entryWeek(id: string, profile: Profile, logs: SessionLog[], now:
 
 /** The start date that puts a new programme in `week` (0-based) this week. */
 export const startForWeek = (week: number, now: Date) => new Date(weekStart(now).getTime() - week * 7 * DAY + 12 * 3600e3).toISOString();
+
+// ---------------------------------------------------------------- Swapping today's run for a later one
+
+export interface RunSwap { session: PlannedSession; blocked?: string }
+
+/**
+ * The week's other runs that are still left, to do today instead of the suggested one (no intervals today?
+ * take the long run and do the intervals later). The week adapts by itself: what is left is worked out
+ * from what is done. Hard sessions are offered but blocked when the coach's safety rules say no today.
+ */
+export function weekSwaps(ctx: ModuleCtx, today: PlannedSession): RunSwap[] {
+  const id = runProgramId(ctx.profile);
+  if (id === 'walk' || id === 'maintain' || stage(ctx.profile, ctx.logs) !== 'done') return [];
+  const g = guard(ctx.profile, ctx.logs, ctx.now);
+  const out: PlannedSession[] = [];
+  const d = distanceWeek(ctx);
+  if (d) {
+    for (const slot of [...new Set(d.left)]) { const s = distanceSession(ctx, g, slot); if (s) out.push(s); }
+  } else {
+    const week = runs(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
+    const intervalsDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
+    if (id !== 'start' && !week.some((l) => l.type === 'intervals')) out.push(intervals(intervalsDone < 4));
+    const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
+    if (lp) out.push(lp);
+    out.push(easy(Math.round(Math.max(20, g.longestMin * 0.7)), g));
+  }
+  // Safety: no hard run the day after a run, when tired or ill, or within 24 hours of a hard leg session.
+  const DAYMS = 864e5;
+  const ranYesterday = runs(ctx.logs).some((l) => { const t = ctx.now.getTime() - new Date(l.startedAt).getTime(); return t > 0 && t < 1.5 * DAYMS && new Date(l.startedAt).toDateString() !== ctx.now.toDateString(); });
+  const legs = ctx.logs.some((l) => l.module === 'gym' && ctx.now.getTime() - new Date(l.startedAt).getTime() < DAYMS && l.data?.kind === 'strength'
+    && l.data.exercises.some((e) => /squat|knäböj|marklyft|rdl|deadlift|leg_press|lunge|bulgarian|benpress|utfall/i.test(`${e.id} ${e.name}`)));
+  const why = ctx.checkin.feeling === 'sjuk' ? 'Inte när du är sjuk.' : ctx.checkin.feeling === 'trott' ? 'Inte hårt när du är trött – ta det lugna i dag.'
+    : ranYesterday ? 'Inte hårt dagen efter ett löppass – senor och vader behöver en dag.' : legs ? 'Inte hårt inom 24 timmar från ett tungt benpass.' : undefined;
+  const note = { text: 'Bytt mot ett senare pass i veckan. Resten av veckan anpassas: det du hoppar över nu kommer en annan dag.' };
+  return out.filter((s) => s.type !== today.type).map((s) => ({
+    session: { ...s, id: `${s.id}:byte`, reasons: [note, ...s.reasons] },
+    blocked: s.effort === 'hårt' ? why : undefined,
+  }));
+}

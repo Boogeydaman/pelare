@@ -11,7 +11,7 @@ import { Empty, Section } from '../../shared/layout/page';
 import { color } from '../../shared/ui/kit';
 import { gymDaysOf, runsPerWeekOf, thisWeek } from '../common';
 import type { ModuleCtx } from '../types';
-import { EX, MUSCLES, MUSCLE_NAME } from './exercises';
+import { EX, MUSCLES, MUSCLE_NAME, loadUnit } from './exercises';
 import { e1rm, equipmentAt, history, nextTemplate, notRecovered, programOf, target, weekVolume, weeklyTarget } from './planner';
 
 const kgText = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
@@ -72,7 +72,7 @@ function DiaryRow({ id, ctx }: { id: string; ctx: ModuleCtx }) {
   const t = target(ex, ctx.logs);
   const top = Math.max(...a.result.sets.map((s) => s.kg));
   const u = a.result.unit === 'sek' ? ' s' : '';
-  const next = t.kg ? `${kgText(t.kg)} kg × ${t.reps}` : `${t.ex.id !== id ? `${t.ex.name}, ` : ''}${t.reps}${u || ' reps'}`;
+  const next = t.kg ? `${kgText(t.kg)} ${loadUnit(t.ex).short} × ${t.reps}` : `${t.ex.id !== id ? `${t.ex.name}, ` : ''}${t.reps}${u || ' reps'}`;
   const allTime = Math.max(...h.map(best));
   return (
     <Link to={`/gym/bibliotek/${id}`} className="block border-t border-rule py-3">

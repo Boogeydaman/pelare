@@ -11,6 +11,7 @@ import { plannedFor, rememberPlan } from '../core/plan';
 import type { CheckIn, ModuleId, PlannedSession, SessionLog } from '../core/types';
 import { MODULE_LIST } from '../modules/registry';
 import { RUN_ABOUT } from '../modules/run';
+import { weekSwaps } from '../modules/run/planner';
 import { ARTICLE, PRINCIPLE, articleFor } from '../core/articles';
 import { Meta } from '../shared/layout/content';
 import { DayFormFields, SessionPreview } from '../shared/layout/preview';
@@ -30,6 +31,15 @@ export function Today() {
   const [gate, setGate] = useState(false); // the day form was never set today: ask before starting
   const [pick, setPick] = useState<string | null>(null);
   const [otherOpen, setOtherOpen] = useState(false);
+  // Today's run swapped for another of the week's runs (kept for the day, also after a restart).
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [swapType, setSwapTypeState] = useState<string | null>(() => {
+    try { const x = JSON.parse(localStorage.getItem('pelare.runswap') ?? 'null'); return x && x.date === new Date().toDateString() ? x.type : null; } catch { return null; }
+  });
+  const setSwapType = (type: string | null) => {
+    setSwapTypeState(type);
+    try { localStorage.setItem('pelare.runswap', JSON.stringify({ date: new Date().toDateString(), type })); } catch { /* ignore */ }
+  };
 
   const view = useMemo(() => {
     if (!ctx) return null;
@@ -39,7 +49,9 @@ export function Today() {
   if (!ctx || !view) return null;
 
   const all = [view.today.primary, ...view.today.alternatives];
-  const main = all.find((s) => s.id === pick) ?? view.today.primary;
+  const suggested = all.find((s) => s.id === pick) ?? view.today.primary;
+  const swaps = suggested.module === 'run' ? weekSwaps(ctx, suggested) : [];
+  const main = swaps.find((x) => x.session.type === swapType && !x.blocked)?.session ?? suggested;
   const others = all.filter((s) => s.id !== main.id);
   const c = ctx.checkin;
   const setCheckin = (patch: Partial<CheckIn>) => { saveCheckin({ ...c, ...patch }); setPick(null); };
@@ -76,6 +88,11 @@ export function Today() {
         <button onClick={() => setPeek(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
           Visa hela passet <ChevronRight size={18} strokeWidth={1.75} />
         </button>
+        {main.module === 'run' && swaps.length > 0 && !active && (
+          <button onClick={() => setSwapOpen(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
+            {main !== suggested ? 'Bytt pass – ändra igen' : 'Byt mot ett annat av veckans löppass'} <ChevronRight size={18} strokeWidth={1.75} />
+          </button>
+        )}
         <div className="mt-3">
           {active
             ? <Primary onClick={() => nav('/pass')}><Play size={18} fill="currentColor" /> Fortsätt: {active.plan.title}</Primary>
@@ -139,6 +156,29 @@ export function Today() {
       </section>
 
       <div className="h-8" />
+
+      <Sheet open={swapOpen} onClose={() => setSwapOpen(false)} title="Veckans löppass">
+        <div className="pb-4">
+          <p className="mb-2 text-[15px] leading-snug text-ink2">Ta ett av veckans andra pass i dag. Det du hoppar över nu flyttas till en senare dag – veckan räknas om efter vad du har gjort.</p>
+          {main !== suggested && (
+            <button onClick={() => { setSwapType(null); setSwapOpen(false); }} className="flex min-h-[60px] w-full items-center justify-between gap-3 border-t border-rule py-3 text-left">
+              <span><span className="block text-[17px] font-medium">{suggested.title}</span><span className="block text-[13px] text-ink2">Dagens förslag · {suggested.minutes} min · {suggested.summary}</span></span>
+              <ChevronRight size={18} className="shrink-0 text-ink2" aria-hidden="true" />
+            </button>
+          )}
+          {swaps.filter((x) => x.session.type !== main.type).map((x) => (
+            <button key={x.session.id} disabled={!!x.blocked} onClick={() => { setSwapType(x.session.type); setSwapOpen(false); }}
+              className="flex min-h-[60px] w-full items-center justify-between gap-3 border-t border-rule py-3 text-left disabled:opacity-60">
+              <span>
+                <span className="block text-[17px] font-medium">{x.session.title}</span>
+                <span className="block text-[13px] text-ink2">{x.session.minutes} min · {x.session.summary}</span>
+                {x.blocked && <span className="block text-[13px]">{x.blocked}</span>}
+              </span>
+              {!x.blocked && <ChevronRight size={18} className="shrink-0 text-ink2" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      </Sheet>
 
       <Sheet open={peek} onClose={() => setPeek(false)} title={main.title}>
         <div className="max-h-[60vh] overflow-y-auto pb-4">

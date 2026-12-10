@@ -6,7 +6,7 @@ import type { ModuleCtx } from '../types';
 import { gymDaysOf } from '../common';
 import { plannedFor } from '../../core/plan';
 import { hipTemplate } from './hip';
-import { EX, MUSCLES, MUSCLE_NAME, type Exercise, type Muscle, type Need } from './exercises';
+import { EX, MUSCLES, MUSCLE_NAME, loadUnit, type Exercise, type Muscle, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID, type GymProgram, type SessionTemplate, type Slot } from './programs';
 
 import { canDo, equipmentAt } from './equipment';
@@ -409,7 +409,7 @@ function toItem(t: Target, slot: Slot, last?: Done): StrengthItem {
     note: [slot.note, last && t.note && /^(Sikta på|Samma vikt)/.test(t.note) ? undefined : t.note].filter(Boolean).join(' '),
     target: t.reps,
     last: lastText(last),
-    aim: last ? (t.kg ? `${fmtKg(t.kg)} kg × ${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''}` : `${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''} ${(slot.unit ?? t.ex.unit) === 'sek' ? 's' : 'reps'}`) : undefined,
+    aim: last ? (t.kg ? `${fmtKg(t.kg)} ${loadUnit(t.ex).short} × ${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''}` : `${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''} ${(slot.unit ?? t.ex.unit) === 'sek' ? 's' : 'reps'}`) : undefined,
     plateau: t.plateau,
     load: t.load,
   };
