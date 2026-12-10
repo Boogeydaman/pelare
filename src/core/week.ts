@@ -2,7 +2,7 @@
 // so the plan is visible and today's choice makes sense. Recomputed every day: a missed
 // session simply moves to the next free day. Today's slot is always the coach's pick.
 import type { ModuleCtx, TrainingModule } from '../modules/types';
-import type { TodayView } from './coach';
+import { gymWaits, type TodayView } from './coach';
 import { isSameDay, weekStart } from './format';
 import type { ModuleId } from './types';
 
@@ -74,7 +74,10 @@ export function planWeek(ctx: ModuleCtx, modules: TrainingModule[], view: TodayV
   const useFixed = fixedDays.length > 0 && preferred.length >= n;
   const pool = useFixed ? preferred : future;
   const runOn = (k: number) => k >= 0 && k < 7 && (days[k].planned.includes('run') || days[k].done.includes('run'));
-  const best = !sick && n > 0 && n <= pool.length ? bestAssignment(pool, left, runOn) : null;
+  // The next gym session's muscles still tired: gym not before the day they are recovered.
+  const rest = gymWaits(ctx, modules);
+  const gymWait = (k: number) => !!rest && days[k].date < rest.until;
+  const best = !sick && n > 0 && n <= pool.length ? bestAssignment(pool, left, runOn, gymWait) : null;
   if (best) best.forEach((m, i) => { if (m) pool[i].planned = [m]; });
   const slots = sick || best ? [] : spread(pool, n);
   // Assign gym and running to the chosen days so that runs never fall on consecutive days when it can
@@ -130,7 +133,8 @@ export function planWeek(ctx: ModuleCtx, modules: TrainingModule[], view: TodayV
  * tried (at most a few hundred in a week), and the best one wins – no run the day after a run (also
  * counting runs already done or planned), sessions spread out, and gym not two days running if avoidable.
  */
-export function bestAssignment(pool: { index: number }[], left: Record<MainId, number>, runBefore: (dayIndex: number) => boolean): (MainId | null)[] | null {
+export function bestAssignment(pool: { index: number }[], left: Record<MainId, number>, runBefore: (dayIndex: number) => boolean,
+  gymWait: (dayIndex: number) => boolean = () => false): (MainId | null)[] | null {
   let best: (MainId | null)[] | null = null, bestCost = Infinity;
   const cur: (MainId | null)[] = [];
   const cost = (a: (MainId | null)[]) => {
@@ -142,6 +146,7 @@ export function bestAssignment(pool: { index: number }[], left: Record<MainId, n
       const prev = prevI >= 0 ? a[prevI] : (runBefore(d - 1) ? 'run' : null);
       if (m === 'run' && prev === 'run') c += 10;
       if (m === 'gym' && prev === 'gym') c += 2;
+      if (m === 'gym' && gymWait(d)) c += 8; // its muscles are still tired
       if (prev) c += 1;
       c += i * 0.01; // earlier is slightly better – less left for the end of the week
     });

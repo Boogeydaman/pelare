@@ -19,7 +19,9 @@ describe('Coachen, simulerad dag för dag', () => {
     for (const gymDays of [2, 3]) for (const run of ['start', '5k', '10k'] as const) setups.push({ gymDays, run, skip: 0, tired: 0, sick: 0 });
     for (const s of setups) {
       const r = simulateCoach(s, 8, 17);
-      expect(r.stats.gymShort, `${s.gymDays} gym + ${s.run}: gym`).toBe(0);
+      // Gym waits a day when its muscles are still tired (no full body two days running): with 3 full-body
+      // sessions, 3 runs (two of them hard) and a rest day after two hard days, an odd week can end one short.
+      expect(r.stats.gymShort, `${s.gymDays} gym + ${s.run}: gym`).toBeLessThanOrEqual(1);
       expect(r.stats.runShort, `${s.gymDays} gym + ${s.run}: löpning`).toBe(0);
     }
   }, 120000);

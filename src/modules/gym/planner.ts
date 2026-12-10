@@ -687,3 +687,39 @@ export function supersetMinutes(items: StrengthItem[], positions: number[], pair
   }, 0) + positions.filter((p) => !paired.has(p)).reduce((a, p) => a + single(items[p]), 0);
   return { before: Math.round(before / 60), after: Math.round(after / 60) };
 }
+
+// ---------------------------------------------------------------- Is the next gym session ready?
+
+/**
+ * When the next gym session is ready: the muscles it trains should be recovered, not just the week's
+ * count. Today's session at your usual hour, or else the first day (up to four days ahead) when the
+ * session the programme would give then puts at most ~3 weighted sets on muscles trained hard in the
+ * last ~44 h. Null when it is ready today. Fixed programmes keep their order, so this is how a push
+ * session waits a day after an upper-body session with dips – the coach suggests running instead.
+ */
+export function gymRestUntil(ctx: ModuleCtx): { until: Date; title: string; muscles: Muscle[] } | null {
+  const program = programOf(ctx.profile);
+  if (program.id === 'hip_rehab') return null;
+  const h = usualHour(ctx);
+  const soreAt = (t: Date) => {
+    const c = { ...ctx, now: t };
+    const tired = new Set(notRecovered(c));
+    const { tpl } = nextTemplate(c, program);
+    const hit = new Map<Muscle, number>();
+    for (const sl of tpl.slots) for (const m of EX[sl.ex]?.primary ?? []) if (tired.has(m)) hit.set(m, (hit.get(m) ?? 0) + (PICK_WEIGHT[m] ?? 0.3) * sl.sets);
+    const total = [...hit.values()].reduce((a, b) => a + b, 0);
+    return { total, title: tpl.title, muscles: [...hit.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m) };
+  };
+  const first = trainingTime(ctx, ctx.now);
+  const now = soreAt(first);
+  if (now.total <= 3) return null;
+  for (let d = 1; d <= 4; d++) {
+    const t = new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate() + d, h);
+    if (soreAt(t).total <= 3) return { until: new Date(t.getFullYear(), t.getMonth(), t.getDate()), title: now.title, muscles: now.muscles };
+  }
+  return null;
+}
+export const muscleList = (ms: Muscle[]) => {
+  const n = ms.slice(0, 3).map((m) => MUSCLE_NAME[m].toLowerCase());
+  return n.length > 1 ? `${n.slice(0, -1).join(', ')} och ${n[n.length - 1]}` : n[0] ?? '';
+};

@@ -7,7 +7,7 @@ import { fmt1, gymDaysOf, logsOf, thisWeek, weeklySeries } from '../common';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { EX, EXERCISES, GROUPS, MUSCLES, MUSCLE_NAME, type Exercise, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID } from './programs';
-import { build, history, nextTemplate, programOf, weekVolume, weeklyTarget } from './planner';
+import { build, gymRestUntil, history, muscleList, nextTemplate, programOf, weekVolume, weeklyTarget } from './planner';
 import { HOWTO } from './howto';
 import { GymDiary, GymProgramExtra, GymSplitNotice } from './diary';
 import { coreSession, nextAbWorkout } from './core';
@@ -91,6 +91,10 @@ export const gym: TrainingModule = {
     { id: 'log', label: 'Logga i efterhand', hint: 'Ett pass du redan har gjort', to: '/gym/logga' },
   ],
   weekly: (ctx) => ({ done: thisWeek(ctx, 'gym').length, target: gymDaysOf(ctx.profile), unit: 'pass' }),
+  restUntil(ctx) {
+    const r = gymRestUntil(ctx);
+    return r && { until: r.until, title: r.title, why: `${muscleList(r.muscles)[0].toUpperCase()}${muscleList(r.muscles).slice(1)} är fortfarande trötta efter senaste gympasset` };
+  },
 
   programs: PROGRAMS,
   program(ctx) {

@@ -67,6 +67,27 @@ const isHard = (l: SessionLog, modules: TrainingModule[]) => !isCore(l) && (l.re
 
 // ---------------------------------------------------------------- Coach
 
+/**
+ * The next gym session waits for its muscles (see the gym module's restUntil) – but only when the week
+ * still has a spare day for everything left, and the gym sessions fit from that day on. Otherwise the
+ * week target goes first.
+ */
+export function gymWaits(ctx: ModuleCtx, modules: TrainingModule[]): { until: Date; title: string; why: string } | null {
+  const gym = modules.find((m) => m.id === 'gym');
+  const r = gym?.restUntil?.(ctx);
+  if (!gym || !r) return null;
+  const left = (id: string) => { const w = modules.find((m) => m.id === id)?.weekly(ctx); return w ? Math.max(0, w.target - w.done) : 0; };
+  const gymLeft = left('gym'), runLeft = left('run');
+  if (gymLeft === 0) return null;
+  const mainToday = ctx.logs.some((l) => isSameDay(l.startedAt, ctx.now) && ((l.module === 'gym' && !isCore(l)) || l.module === 'run'));
+  const end = weekStart(ctx.now).getTime() + 7 * DAY;
+  const start = new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate()).getTime();
+  const daysLeft = Math.round((end - start) / DAY) - (mainToday ? 1 : 0);
+  const fromUntil = Math.round((end - r.until.getTime()) / DAY);
+  if (fromUntil < 2 * gymLeft - 1 || daysLeft < gymLeft + runLeft + 1) return null;
+  return r;
+}
+
 export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   const { checkin, logs, now } = ctx;
   const notes: Reason[] = [];
@@ -145,6 +166,9 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   const committed = new Set(ctx.plannedToday ?? []);
   if (offDay && mainLeft > 0) notes.push({ text: 'I dag är ingen av dina valda träningsdagar. Veckans pass ryms ändå på dem, så i dag blir det lugnare.' });
 
+  // The next gym session's muscles still tired (e.g. a push session the day after dips and shoulders):
+  // gym waits for the next free day and running or rest takes today.
+  const gymRest = gymWaits(ctx, modules);
   type Scored = { s: PlannedSession; score: number; blocked?: string };
   const scored: Scored[] = modules.flatMap((m) => {
     const w = m.weekly(ctx);
@@ -175,6 +199,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
         if (noSlack && left > 0) score += 0.5;
       }
       if (checkin.feeling === 'pigg' && hard) score += 0.08;
+      if (m.id === 'gym' && gymRest && !s.type.startsWith('core')) score -= 0.9;
       return { s: { ...s, minutes: Math.min(s.minutes, checkin.minutes) }, score, blocked };
     });
   });
@@ -185,7 +210,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   const ok = scored.filter((x) => !x.blocked).sort((a, b) => b.score - a.score);
   // Keep to the plan you were shown yesterday: a plan you can rely on beats small score differences. Only a
   // safety rule (blocked), your day form (sick, or tired for hard sessions) or a finished pillar changes it.
-  const keep = !dayDone ? ok.findIndex((x) => committed.has(x.s.module) && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0)) : -1;
+  const keep = !dayDone ? ok.findIndex((x) => !(x.s.module === 'gym' && gymRest) && committed.has(x.s.module) && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0)) : -1;
   if (keep > 0) ok.unshift(...ok.splice(keep, 1));
   // Gym and running first: mobility is short and fits as an add-on before or after, so it is the main
   // suggestion only when neither gym nor running is needed and allowed today.
@@ -203,6 +228,11 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   }
   if (aerobicBehind && !doneToday.length) notes.push({ text: `Du har ${aerobicMin} av 150 minuters kondition den här veckan, så löpning väger lite tyngre i dag.`, source: '25' });
 
+  const gymW = week.find((w) => w.module === 'gym');
+  if (gymRest && gymW && gymW.done < gymW.target && !dayDone && ok[0].s.module !== 'gym') {
+    const day = gymRest.until.getDate() === new Date(now.getTime() + DAY).getDate() ? 'i morgon' : 'om ett par dagar';
+    notes.push({ text: `${gymRest.title} väntar till ${day}: ${gymRest.why.charAt(0).toLowerCase()}${gymRest.why.slice(1)}. ${ok[0].s.module === 'run' ? 'Löpning i dag i stället' : 'I dag blir det något annat'} – gympasset flyttas till nästa lediga dag, så veckan hålls ändå.`, source: '1' });
+  }
   const primary = withCoachReason(ok[0].s, week, daysLeft);
   const alternatives: PlannedSession[] = [];
   for (const { s } of ok.slice(1)) {

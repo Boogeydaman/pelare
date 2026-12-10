@@ -56,7 +56,7 @@ export function simulateCoach(setup: CoachSetup, weeks: number, seed = 1) {
     const said = plan[dk(now)];
     if (said?.length && !said.includes(p.module)) {
       stats.changes++;
-      const reason = feeling !== 'okej' || v.notes.some((n) => /dag efter dag|tre dagar|24 timmar|hårda dagar i rad|ingen löpning|valda träningsdagar|klara/i.test(n.text));
+      const reason = feeling !== 'okej' || v.notes.some((n) => /dag efter dag|tre dagar|24 timmar|hårda dagar i rad|ingen löpning|valda träningsdagar|klara|väntar till/i.test(n.text));
       if (!reason) { stats.unexplained++; violations.push({ kind: 'planbyte utan skäl', detail: `${label}: planen sa ${said.join('+')}, coachen valde ${p.module} (${p.title})` }); }
     }
 

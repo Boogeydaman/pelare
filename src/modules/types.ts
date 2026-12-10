@@ -56,6 +56,8 @@ export interface TrainingModule {
   candidates(ctx: ModuleCtx): PlannedSession[];
   quickStarts(ctx: ModuleCtx): QuickStart[];
   weekly(ctx: ModuleCtx): WeeklyTarget;
+  /** Gym: when the next session's muscles are still tired, the day it is ready (and why). */
+  restUntil?(ctx: ModuleCtx): { until: Date; title: string; why: string } | null;
 
   // Programs
   programs: ProgramOption[];

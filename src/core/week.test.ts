@@ -127,12 +127,16 @@ describe('Byta löpning mot gym', () => {
 });
 
 describe('Planen håller', () => {
-  it('tunga ben i går och planen sa gym i dag: det blir gym, inte intervaller – trots att konditionen ligger efter', () => {
+  it('tunga ben i går och planen sa helkropp i dag: benen får vila – varken helkropp eller intervaller', () => {
     const p = profile();
     const legs: SessionLog = { id: 'l1', module: 'gym', type: 'ul_lower', title: 'Underkropp', startedAt: '2026-12-01T18:00:00', minutes: 60,
       data: { kind: 'strength', exercises: [{ id: 'squat', name: 'K', sets: [{ kg: 100, reps: 5 }, { kg: 100, reps: 5 }, { kg: 100, reps: 5 }] }, { id: 'rdl', name: 'R', sets: [{ kg: 80, reps: 8 }, { kg: 80, reps: 8 }, { kg: 80, reps: 8 }] }] } };
     const wed = { ...ctx(at('2026-12-02T19:00:00'), [legs], p), plannedToday: ['gym'] };
-    expect(coach(wed, MODULE_LIST).primary.module).toBe('gym');
+    // The next full-body session would load the legs again: it waits a day, and no hard running either.
+    const v = coach(wed, MODULE_LIST);
+    expect(v.primary.module).not.toBe('gym');
+    expect(v.primary.effort === 'hårt' && v.primary.module === 'run').toBe(false);
+    expect(v.notes.some((x) => /väntar till i morgon/.test(x.text))).toBe(true);
     // without a plan from yesterday the coach decides freely as before
     const free = coach(ctx(at('2026-12-02T19:00:00'), [legs], p), MODULE_LIST).primary.module;
     expect(['gym', 'run', 'mobility']).toContain(free);
@@ -142,5 +146,30 @@ describe('Planen håller', () => {
     const p = profile();
     const sick = { ...ctx(at('2026-12-02T09:00:00'), [], p, 'sjuk'), plannedToday: ['gym'] };
     expect(coach(sick, MODULE_LIST).primary.module).not.toBe('gym');
+  });
+});
+
+describe('Trötta muskler flyttar gympasset', () => {
+  // Push/pull/ben: nästa pass i ordningen är ett presspass, men i dag blev det drag med dips och axelpress.
+  const p = profile({ daysPerWeek: 5, gymDays: 3, enrollments: { gym: { programId: 'ppl6', startedAt: '2026-11-30T10:00:00' }, run: { programId: '5k', startedAt: '2026-10-01T10:00:00' }, mobility: { programId: 'whole', startedAt: '2026-10-01T10:00:00' } } } as Partial<Profile>);
+  const gym = (iso: string, type: string, ex: [string, number][]): SessionLog => ({ id: `g${n++}`, module: 'gym', type, title: type, startedAt: iso, minutes: 60,
+    data: { kind: 'strength', exercises: ex.map(([id, s]) => ({ id, name: id, sets: Array.from({ length: s }, () => ({ kg: 20, reps: 8 })), feel: 2 as const })) } });
+  const logs = [
+    gym('2026-12-01T17:00:00', 'ppl_legs1', [['squat', 3]]), gym('2026-12-02T17:00:00', 'ppl_push1', [['bench', 3]]), gym('2026-12-03T17:00:00', 'ppl_pull1', [['pullup', 3]]),
+    gym('2026-12-04T17:00:00', 'ppl_legs2', [['rdl', 3]]), gym('2026-12-05T17:00:00', 'ppl_push2', [['ohp', 3]]), gym('2026-12-08T17:00:00', 'ppl_pull2', [['cable_row', 3]]),
+    log('run', '2026-12-07T17:00:00'), log('run', '2026-12-09T17:00:00'),
+    gym('2026-12-10T17:00:00', 'ppl_legs1', [['pullup', 3], ['cable_row', 3], ['dips', 3], ['ohp', 3], ['lateral_db', 3]]),
+  ];
+  it('kvällen efter: i morgon blir det löpning, gympasset kommer dagen efter', () => {
+    const c = ctx(at('2026-12-10T20:00:00'), logs, p);
+    const days = plan(c).days;
+    expect(days[4].planned).toEqual(['run']);
+    expect([...days[5].planned, ...days[6].planned]).toContain('gym');
+  });
+  it('dagen efter: coachen föreslår löpning och förklarar varför', () => {
+    const c = ctx(at('2026-12-11T08:00:00'), logs, p);
+    const v = coach(c, MODULE_LIST);
+    expect(v.primary.module).toBe('run');
+    expect(v.notes.some((x) => /väntar till i morgon/.test(x.text) && /bröst/.test(x.text))).toBe(true);
   });
 });
