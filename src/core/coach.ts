@@ -208,13 +208,20 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   scored.push({ s: { ...REST, minutes: Math.min(REST.minutes, checkin.minutes) }, score: 0.05 + (tired ? 0.5 : 0) + (streak >= 2 ? 0.35 : 0) + (hardToday ? 0.3 : 0) + (allMet ? 0.3 : 0) });
 
   const ok = scored.filter((x) => !x.blocked).sort((a, b) => b.score - a.score);
+  // You chose a rest day today (swapped with a later one): rest first, the session moves on.
+  const restChosen = !!ctx.restToday && doneToday.length === 0;
+  if (restChosen) {
+    const r = ok.findIndex((x) => x.s.module === 'rest');
+    if (r > 0) ok.unshift(...ok.splice(r, 1));
+    notes.push({ text: 'Vilodag i dag – du bytte. Dagens pass flyttas till nästa lediga dag, och veckoplanen räknas om så att veckan ändå går ihop.' });
+  }
   // Keep to the plan you were shown yesterday: a plan you can rely on beats small score differences. Only a
   // safety rule (blocked), your day form (sick, or tired for hard sessions) or a finished pillar changes it.
-  const keep = !dayDone ? ok.findIndex((x) => !(x.s.module === 'gym' && gymRest) && committed.has(x.s.module) && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0)) : -1;
+  const keep = !dayDone && !restChosen ? ok.findIndex((x) => !(x.s.module === 'gym' && gymRest) && committed.has(x.s.module) && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0)) : -1;
   if (keep > 0) ok.unshift(...ok.splice(keep, 1));
   // Gym and running first: mobility is short and fits as an add-on before or after, so it is the main
   // suggestion only when neither gym nor running is needed and allowed today.
-  if (!dayDone && !offDay && ok[0] && ok[0].s.module === 'mobility') {
+  if (!dayDone && !offDay && !restChosen && ok[0] && ok[0].s.module === 'mobility') {
     const main = ok.findIndex((x) => (x.s.module === 'gym' || x.s.module === 'run') && (week.find((w) => w.module === x.s.module)?.done ?? 0) < (week.find((w) => w.module === x.s.module)?.target ?? 0));
     if (main > 0) ok.unshift(...ok.splice(main, 1));
   }

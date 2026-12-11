@@ -18,6 +18,8 @@ export interface ModuleCtx {
   checkinSet?: boolean;
   /** What the week plan said for today when it was made on an earlier day (gym/run) – the coach keeps to it. */
   plannedToday?: string[];
+  /** You chose to rest today: the day's session moves to the next free day. */
+  restToday?: boolean;
 }
 
 export interface PlayerProps {

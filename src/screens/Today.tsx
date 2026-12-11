@@ -41,11 +41,20 @@ export function Today() {
     try { localStorage.setItem('pelare.runswap', JSON.stringify({ date: new Date().toDateString(), type })); } catch { /* ignore */ }
   };
 
+  // A rest day today instead of later in the week (kept for the day, also after a restart).
+  const [restToday, setRestTodayState] = useState<boolean>(() => {
+    try { return localStorage.getItem('pelare.restday') === new Date().toDateString(); } catch { return false; }
+  });
+  const setRestToday = (on: boolean) => {
+    setRestTodayState(on);
+    try { if (on) localStorage.setItem('pelare.restday', new Date().toDateString()); else localStorage.removeItem('pelare.restday'); } catch { /* ignore */ }
+  };
   const view = useMemo(() => {
     if (!ctx) return null;
-    const today = coach(ctx, MODULE_LIST);
-    return { today, plan: planWeek(ctx, MODULE_LIST, today), week: Object.fromEntries(MODULE_LIST.map((m) => [m.id, m.weekly(ctx)])) as WeekProgress };
-  }, [ctx]);
+    const c = restToday ? { ...ctx, restToday: true } : ctx;
+    const today = coach(c, MODULE_LIST);
+    return { today, plan: planWeek(c, MODULE_LIST, today), week: Object.fromEntries(MODULE_LIST.map((m) => [m.id, m.weekly(c)])) as WeekProgress };
+  }, [ctx, restToday]);
   if (!ctx || !view) return null;
 
   const all = [view.today.primary, ...view.today.alternatives];
@@ -76,7 +85,14 @@ export function Today() {
       {view.today.doneToday.length > 0 ? (
         <DoneCard logs={view.today.doneToday} plan={view.plan} more={main.module !== 'rest' ? main : null} onMore={() => start(main)} />
       ) : main.module === 'rest' ? (
-        <RestCard s={main} plan={view.plan} />
+        <>
+          <RestCard s={main} plan={view.plan} />
+          {restToday && (
+            <button onClick={() => { setRestToday(false); setPick(null); }} className="mt-3 flex min-h-[44px] w-full items-center justify-between rounded-2xl border border-rule px-4 text-left text-[15px]">
+              <span>Ångra – träna i dag ändå</span><ChevronRight size={18} strokeWidth={1.5} className="text-ink2" aria-hidden="true" />
+            </button>
+          )}
+        </>
       ) : (
       <section key={main.id} className="hero rise mt-6 rounded-[28px] px-5 pb-5 pt-5">
         <Kicker kind={main.module}>{main.id === view.today.primary.id ? 'Dagens pass' : 'Ditt val'} · {MODULE_NAME[main.module]}</Kicker>
@@ -88,6 +104,11 @@ export function Today() {
         <button onClick={() => setPeek(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
           Visa hela passet <ChevronRight size={18} strokeWidth={1.75} />
         </button>
+        {(main.module === 'gym' || main.module === 'run') && !active && (
+          <button onClick={() => { setRestToday(true); setPick(null); setSwapType(null); }} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
+            Vila i dag – flytta passet till en senare dag <ChevronRight size={18} strokeWidth={1.75} />
+          </button>
+        )}
         {main.module === 'run' && swaps.length > 0 && !active && (
           <button onClick={() => setSwapOpen(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
             {main !== suggested ? 'Bytt pass – ändra igen' : 'Byt mot ett annat av veckans löppass'} <ChevronRight size={18} strokeWidth={1.75} />

@@ -173,3 +173,18 @@ describe('Trötta muskler flyttar gympasset', () => {
     expect(v.notes.some((x) => /väntar till i morgon/.test(x.text) && /bröst/.test(x.text))).toBe(true);
   });
 });
+
+describe('Byta vilodag', () => {
+  it('vila i dag: coachen föreslår vila, och dagens pass läggs på en senare dag i veckan', () => {
+    const fri = { ...ctx(at('2026-12-11T08:00:00'), [log('run', '2026-12-07T17:00:00'), log('run', '2026-12-09T17:00:00')]), plannedToday: ['run'] };
+    const before = plan(fri);
+    const left = mains(before).length;
+    const c = { ...fri, restToday: true };
+    const v = coach(c, MODULE_LIST);
+    expect(v.primary.module).toBe('rest');
+    expect(v.notes.some((x) => /Vilodag i dag/.test(x.text))).toBe(true);
+    const p = planWeek(c, MODULE_LIST, v);
+    expect(p.days[4].planned).toEqual([]);
+    expect(p.days.slice(5).flatMap((d) => d.planned).length).toBe(Math.min(left, 2));
+  });
+});
