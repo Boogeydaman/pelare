@@ -91,7 +91,7 @@ export interface CircuitItem { id: string; name: string; cue: string; seconds: n
 export interface HoldItem { id: string; name: string; seconds: number; sides: 1 | 2; rounds: number; cue: string }
 
 export type Content =
-  | { kind: 'strength'; items: StrengthItem[] }
+  | { kind: 'strength'; items: StrengthItem[]; pairs?: [number, number][] } // pairs: positions done as supersets
   | { kind: 'run'; segments: RunSegment[] }
   | { kind: 'mobility'; holds: HoldItem[] }
   | { kind: 'circuit'; items: CircuitItem[] }

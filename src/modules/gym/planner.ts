@@ -276,8 +276,26 @@ export function nextTemplate(ctx: ModuleCtx, program: GymProgram): { tpl: Sessio
 
 const fmtKg = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
-export function estimateMinutes(items: StrengthItem[]): number {
-  return Math.round(5 + items.reduce((a, i) => a + i.sets * ((i.unit === 'sek' ? i.reps[0] : 40) + i.restSec), 0) / 60);
+export function estimateMinutes(items: StrengthItem[], pairs: [number, number][] = []): number {
+  const work = (i: StrengthItem) => (i.unit === 'sek' ? i.reps[0] : 40);
+  const paired = new Set(pairs.flat());
+  const single = items.reduce((a, i, k) => a + (paired.has(k) ? 0 : i.sets * (work(i) + i.restSec)), 0);
+  // A superset: both exercises back to back (15 s to switch), then the longer of the two rests.
+  const ss = pairs.reduce((a, [x, y]) => a + Math.max(items[x].sets, items[y].sets) * (work(items[x]) + work(items[y]) + 15 + Math.max(items[x].restSec, items[y].restSec)), 0);
+  return Math.round(5 + (single + ss) / 60);
+}
+
+/**
+ * The shortest rest when time is short: about 2 min on barbell lifts and heavy legs, 1.5 min on other
+ * compound lifts, 60 s on the rest – never under 60 s. Past ~60–90 s, longer rest adds little muscle
+ * (Singer 2024 [5]); fewer reps per set costs less than dropping whole sets.
+ */
+function restFloor(it: StrengthItem): number {
+  const ex = EX[it.id];
+  if (!ex || ex.group === 'Höftrehab') return it.restSec;
+  if (HEAVY_LOWER.has(ex.id) || (ex.compound && ex.needs.includes('barbell'))) return 120;
+  if (ex.compound) return 90;
+  return 60;
 }
 
 /** Builds a planned session from a template: substitutes for the place, sets loads, fits the time. */
@@ -343,13 +361,37 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
+  // Not enough time: (1) rests to the lower end of their range, (2) shorter still, down to the floor (the main
+  // lift keeps its rest when the goal is strength), (3) opposite-muscle supersets – about the same result in
+  // far less time [11]; only then (4) fewer sets on the last exercises and (5) fewer exercises.
   const limit = opts.minutes ?? ctx.checkin.minutes;
-  if (estimateMinutes(items) > limit) for (const it of items) if (it.restMin !== undefined) it.restSec = it.restMin;
+  const special = tpl.type.startsWith('hip') || tpl.type.startsWith('core');
+  let pairs: [number, number][] = [];
+  const est = () => estimateMinutes(items, pairs);
+  const fitted: string[] = [];
+  if (est() > limit) for (const it of items) if (it.restMin !== undefined) it.restSec = it.restMin;
+  if (est() > limit && !special) {
+    // Halfway to the floor first, the floor only if that is not enough – no more rest cut than needed.
+    for (const share of [0.5, 1]) {
+      if (est() <= limit) break;
+      items.forEach((it, k) => {
+        if (k === 0 && ctx.profile.goals.gym === 'stronger') return;
+        const low = it.restMin ?? it.restSec, f = Math.min(low, restFloor(it));
+        it.restSec = Math.min(it.restSec, Math.round((low - (low - f) * share) / 15) * 15);
+      });
+    }
+    fitted.push('Kortare vila än vanligt för att hinna alla set: cirka 2 min på stångövningar och tunga ben, 1,5 min på andra basövningar och 1 min på resten. Några färre reps per set kostar mindre än att stryka set.');
+  }
+  if (est() > limit && !special) {
+    const pos = items.map((_, k) => k).filter((k) => !HEAVY_LOWER.has(items[k].id) && items[k].unit !== 'sek' && !(k === 0 && ctx.profile.goals.gym === 'stronger'));
+    pairs = supersetPairs(items, pos);
+    if (pairs.length) fitted.push(`Superset för att hinna: ${pairs.map(([a, b]) => `${items[a].name} + ${items[b].name}`).join(', ')}. Olika muskler direkt efter varandra och vilan efter paret – ungefär samma resultat på kortare tid.`);
+  }
   let guard = 0;
-  while (estimateMinutes(items) > limit && guard++ < 40) {
+  while (est() > limit && guard++ < 40) {
     const trim = [...items].reverse().find((i) => i.sets > 2) ?? [...items].reverse().find((i) => i.sets > 1);
     if (trim && items.indexOf(trim) >= 2) { trim.sets--; continue; }
-    if (items.length > 3) { items.pop(); continue; }
+    if (items.length > 3) { items.pop(); pairs = pairs.filter((p) => !p.includes(items.length)); continue; }
     if (trim) { trim.sets--; continue; }
     break;
   }
@@ -362,7 +404,8 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   // weekly target after this session and under the per-session cap. Not when tired, back after a break,
   // in a deload week or in the hip rehab. More time now gives more work, not only less.
   const extra: string[] = [];
-  if (!deload && gymGap < 10 && ctx.checkin.feeling !== 'trott' && ctx.checkin.feeling !== 'sjuk' && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core')) {
+  // Never when the rests were already cut to fit: then the time is not left over.
+  if (!deload && !fitted.length && gymGap < 10 && ctx.checkin.feeling !== 'trott' && ctx.checkin.feeling !== 'sjuk' && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core')) {
     const session = (m: Muscle) => items.reduce((a, i) => a + ((EX[i.id]?.primary ?? []).includes(m) ? i.sets : 0), 0);
     for (const it of items) {
       const ex = EX[it.id];
@@ -370,7 +413,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
       const behind = ex.primary.some((m) => week[m] !== undefined && week[m] + session(m) < goal);
       if (!behind || ex.primary.some((m) => session(m) + 1 > SESSION_CAP)) continue;
       it.sets++;
-      if (estimateMinutes(items) > limit) { it.sets--; continue; }
+      if (est() > limit) { it.sets--; continue; }
       extra.push(it.name);
     }
   }
@@ -382,6 +425,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const reasons = [
     ...(deload ? [`Deloadvecka (vecka ${deloadWeek(ctx).week}): halva seten, samma vikt och 3–4 reps kvar. Tröttheten hinner släppa – nästa vecka är du starkare.`] : []),
     ...(opts.reasons ?? []),
+    ...fitted,
     ...(low.length ? [`${low.map((m) => MUSCLE_NAME[m]).join(' och ')}: ${low.map((m) => fmtKg(week[m])).join(' och ')} av ${goal} set den här veckan.`] : []),
     ...progress,
     ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och veckans set ligger efter målet.`] : []),
@@ -391,10 +435,10 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   return {
     id: `gym:${tpl.type}`, module: 'gym', type: tpl.type, title: tpl.title + (swapped.length ? (place === 'travel' ? ' utan utrustning' : place === 'home' ? ' hemma' : '') : ''),
-    minutes: estimateMinutes(items), effort: 'hårt',
-    summary: `${items.length} övningar · ${items.reduce((a, i) => a + i.sets, 0)} set`,
+    minutes: est(), effort: 'hårt',
+    summary: `${items.length} övningar · ${items.reduce((a, i) => a + i.sets, 0)} set${pairs.length ? ` · ${pairs.length} superset` : ''}`,
     reasons: reasons.map((text) => ({ text })),
-    content: { kind: 'strength', items },
+    content: { kind: 'strength', items, ...(pairs.length ? { pairs } : {}) },
     penalty: tired.length >= 2 ? 0.6 : 0,
   };
 }

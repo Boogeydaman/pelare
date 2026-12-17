@@ -50,7 +50,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const [asked, setAsked] = useState(saved?.asked ?? false);
   const [noExtra, setNoExtra] = useState(false);
   // Supersets (positions done back to back, rest after the pair) and exercises skipped on purpose.
-  const [pairs, setPairs] = useState<[number, number][]>(saved?.pairs ?? []);
+  const [pairs, setPairs] = useState<[number, number][]>(saved?.pairs ?? (plan.content.kind === 'strength' ? plan.content.pairs ?? [] : []));
   const [skipped, setSkipped] = useState<number[]>(saved?.skipped ?? []);
   const [flash, setFlash] = useState<string | null>(null);
   const [ssOpen, setSsOpen] = useState(false);
@@ -108,7 +108,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
   const partnerOf = (p: number) => { const pr = pairs.find((x) => x.includes(p)); return pr ? (pr[0] === p ? pr[1] : pr[0]) : -1; };
   const isOpen = (p: number, res: ExerciseResult[]) => !!items[p] && !skipped.includes(p) && (res[p]?.sets.length ?? 0) < items[p].sets;
-  const pairRest = (a: number, b: number) => Math.max(items[a].restMin ?? items[a].restSec, items[b].restMin ?? items[b].restSec);
+  // The lower end of each rest, or shorter when the session was fitted to the time.
+  const pairRest = (a: number, b: number) => Math.max(Math.min(items[a].restSec, items[a].restMin ?? items[a].restSec), Math.min(items[b].restSec, items[b].restMin ?? items[b].restSec));
   /** After a set (or the last set's feel question): in a superset, straight on to the partner if it is a set
    *  behind, otherwise rest and then the partner; alone, rest and the next set. */
   const route = (res: ExerciseResult[], stayRest: number) => {

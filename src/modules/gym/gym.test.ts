@@ -527,3 +527,27 @@ describe('Extra tid med fokus', () => {
     expect(b.why[1]).toMatch(/Superset/);
   });
 });
+
+describe('Tiden räcker inte', () => {
+  const prof = (pid: string) => ({ goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: pid, startedAt: '2026-12-01T10:00:00' } }, createdAt: '2026-10-01' }) as unknown as Profile;
+  const at = (pid: string, m: number) => ({ profile: prof(pid), logs: [], tests: [], now: new Date('2026-12-16T17:00:00'), checkin: { date: '2026-12-16', feeling: 'okej' as const, minutes: m, place: 'gym' as const } });
+  it('kortare vila och superset före strukna set: aldrig under 60 s, inga tunga ben i superset, aldrig fler set på kortare tid', () => {
+    for (const pid of ['fullbody', 'upperlower', 'allmuscles', 'ppl6']) for (const tpl of PROGRAM_BY_ID[pid].sessions) {
+      const sets = (m: number) => { const p = build(at(pid, m), tpl); return p.content.kind === 'strength' ? p.content.items.reduce((a, i) => a + i.sets, 0) : 0; };
+      expect(sets(30), `${tpl.title}: 30 ≤ 45`).toBeLessThanOrEqual(sets(45));
+      expect(sets(45), `${tpl.title}: 45 ≤ 60`).toBeLessThanOrEqual(sets(60));
+      const p = build(at(pid, 30), tpl);
+      if (p.content.kind !== 'strength') continue;
+      const { items, pairs = [] } = p.content;
+      for (const i of items) expect(i.restSec, i.name).toBeGreaterThanOrEqual(60);
+      for (const [a, b] of pairs) {
+        expect(EX[items[a].id].primary.some((m) => EX[items[b].id].primary.includes(m))).toBe(false);
+        expect(['squat', 'deadlift', 'rdl', 'hack_squat', 'leg_press', 'front_squat']).not.toContain(items[a].id);
+      }
+    }
+    // A full-body session in 30 minutes keeps most of its sets (it used to be 7 of 15).
+    const p = build(at('fullbody', 30), PROGRAM_BY_ID.fullbody.sessions[0]);
+    expect(p.content.kind === 'strength' && p.content.items.reduce((a, i) => a + i.sets, 0)).toBeGreaterThanOrEqual(11);
+  });
+});
