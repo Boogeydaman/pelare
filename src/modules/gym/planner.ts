@@ -3,7 +3,7 @@
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import type { ExerciseResult, Goals, PlannedSession, Profile, SessionLog, StrengthItem } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { gymDaysOf } from '../common';
+import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
 import { hipTemplate } from './hip';
 import { EX, MUSCLES, MUSCLE_NAME, loadUnit, type Exercise, type Muscle, type Need } from './exercises';
@@ -259,6 +259,13 @@ export function programOf(profile: Profile): GymProgram {
 export function nextTemplate(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number } {
   // Today's session is chosen for the time you usually train, not the minute you look: otherwise the
   // suggestion could change between last night and this morning as a muscle's 44 hours run out.
+  // Minimum week: the Minimalist sessions, taking turns; the programme's own order waits for next week.
+  if (isMinWeek(ctx.profile, ctx.now) && program.id !== 'hip_rehab') {
+    const min = PROGRAM_BY_ID.minimal.sessions;
+    const last = ctx.logs.filter((l) => l.module === 'gym' && min.some((t) => t.type === l.type)).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+    const k = last ? (min.findIndex((t) => t.type === last.type) + 1) % min.length : 0;
+    return { tpl: min[k], index: k };
+  }
   if (program.id === 'rolling') return gymToday(ctx) ? rollingNext({ ...ctx, now: trainingTime(ctx, ctx.now) }, program) : rollingAhead(ctx, program);
   if (program.id === 'hip_rehab') return hipTemplate(ctx);
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? 0);
@@ -283,8 +290,9 @@ export const DELOAD_EVERY = 6;
 export function deloadWeek(ctx: ModuleCtx): { week: number; on: boolean } {
   const id = ctx.profile.enrollments.gym?.programId;
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? ctx.now);
-  const week = Math.max(1, Math.floor((weekStart(ctx.now).getTime() - weekStart(started).getTime()) / (7 * 864e5)) + 1);
-  return { week, on: id !== 'hip_rehab' && week % DELOAD_EVERY === 0 };
+  // Minimum weeks pause the programme: they are not counted, and a minimum week is never a deload.
+  const week = Math.max(1, Math.floor((weekStart(ctx.now).getTime() - weekStart(started).getTime()) / (7 * 864e5)) + 1 - pausedWeeks(ctx.profile, started, ctx.now));
+  return { week, on: id !== 'hip_rehab' && week % DELOAD_EVERY === 0 && !isMinWeek(ctx.profile, ctx.now) };
 }
 
 export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: number; reasons?: string[] } = {}): PlannedSession {

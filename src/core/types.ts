@@ -28,6 +28,8 @@ export interface Profile {
   daysPerWeek: number; // total sessions a week (gym + running), kept in step with gymDays and the running program
   /** Gym sessions a week, chosen by the user. Running follows the running program. */
   gymDays?: number;
+  /** Minimum weeks (Monday as YYYY-MM-DD): 2 gym + 2 runs, the programmes pause and continue the week after. */
+  minWeeks?: string[];
   places: Place[];
   homeEquipment: Equip[];
   enrollments: Record<ModuleId, Enrollment>;

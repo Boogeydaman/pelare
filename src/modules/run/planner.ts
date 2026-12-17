@@ -3,7 +3,7 @@
 import { weekStart } from '../../core/format';
 import type { PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { isDistanceProgram, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
+import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
 
 const DAY = 864e5;
 export const HARD_TYPES = ['intervals', 'tempo', 'long', 'test'];
@@ -162,8 +162,10 @@ function nextSession(ctx: ModuleCtx): PlannedSession {
   const goal = runProgramId(ctx.profile);
   const dp = distanceSession(ctx, g);
   if (dp) return dp;
-  if (goal !== 'start' && base >= 3 && week.length >= 1 && !week.some((l) => l.type === 'intervals')) return intervals(intervalsDone < 4);
-  const lp = week.length >= 2 && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
+  // Minimum week: the intervals first, then the long run – the two sessions that keep fitness best.
+  const minW = isMinWeek(ctx.profile, ctx.now);
+  if (goal !== 'start' && base >= 3 && (week.length >= 1 || minW) && !week.some((l) => l.type === 'intervals')) return intervals(intervalsDone < 4);
+  const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
   if (lp) return lp;
   return easy(Math.round(Math.max(20, g.longestMin * 0.7)), g);
 }
@@ -200,8 +202,10 @@ export const DISTANCE: Record<DistanceId, { km: number; name: string; weeks: Pla
 
 /** Calendar week of the program (0-based), counted in Mondays since the start. */
 export function programWeek(profile: Profile, now: Date): number {
-  const start = weekStart(new Date(profile.enrollments.run?.startedAt ?? now));
-  return Math.max(0, Math.round((weekStart(now).getTime() - start.getTime()) / (7 * DAY)));
+  const started = new Date(profile.enrollments.run?.startedAt ?? now);
+  const start = weekStart(started);
+  // Minimum weeks pause the programme: the week after continues where it was.
+  return Math.max(0, Math.round((weekStart(now).getTime() - start.getTime()) / (7 * DAY)) - pausedWeeks(profile, started, now));
 }
 
 export type Slot = 'easy' | 'quality' | 'long';
@@ -216,7 +220,8 @@ export function distanceWeek(ctx: ModuleCtx): { id: DistanceId; index: number; w
   const index = programWeek(ctx.profile, ctx.now);
   if (index >= p.weeks.length) return null;
   const week = p.weeks[index];
-  const left = [...slotsOf(week)];
+  // Minimum week: only the quality session and the long run.
+  const left: Slot[] = isMinWeek(ctx.profile, ctx.now) ? ['quality', 'long'] : [...slotsOf(week)];
   for (const l of runs(ctx.logs).filter((x) => new Date(x.startedAt) >= weekStart(ctx.now))) {
     const k = left.indexOf(slotOfLog(l));
     if (k >= 0) left.splice(k, 1); else if (left.length) left.shift();

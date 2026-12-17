@@ -4,12 +4,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { coach, type TodayView } from '../core/coach';
 import { planWeek, type WeekPlan } from '../core/week';
 import { useCtx } from '../core/ctx';
-import { removeSampleData, saveCheckin, saveSession, uid, useActive } from '../core/db';
+import { removeSampleData, saveCheckin, saveProfile, saveSession, uid, useActive } from '../core/db';
 import { fmtDayLong, isSameDay } from '../core/format';
 import { useStart } from '../core/start';
 import { plannedFor, rememberPlan } from '../core/plan';
 import type { CheckIn, ModuleId, PlannedSession, SessionLog } from '../core/types';
 import { MODULE_LIST } from '../modules/registry';
+import { isMinWeek, weekKey } from '../modules/common';
 import { RUN_ABOUT } from '../modules/run';
 import { weekSwaps } from '../modules/run/planner';
 import { ARTICLE, PRINCIPLE, articleFor } from '../core/articles';
@@ -150,6 +151,7 @@ export function Today() {
       <OtherSheet open={otherOpen} onClose={() => setOtherOpen(false)} replaces={main.module === 'rest' ? undefined : main.module} title={main.title} />
 
       <YourWeek plan={view.plan} />
+      <MinWeek />
 
       {view.today.notes.length > 0 && (
         <section className="mt-6 rounded-2xl bg-ink/[0.05] px-4 py-3">
@@ -285,6 +287,56 @@ function YourWeek({ plan }: { plan: WeekPlan }) {
       </ol>
       <p className="mt-2 text-[12px] text-ink2">Fylld = gjort · ram = planerat · prick = stretch. Planen räknas om varje dag – missar du ett pass flyttas det.</p>
     </section>
+  );
+}
+
+/**
+ * Minimum week: when the week is too full – 2 gym sessions (Minimalist: full body, few hard sets) and 2 runs
+ * (the intervals and the long run). The programmes pause and continue the week after.
+ */
+function MinWeek() {
+  const ctx = useCtx();
+  const [open, setOpen] = useState(false);
+  if (!ctx || ctx.profile.rehab?.kind === 'hip' && !ctx.profile.rehab.ended) return null;
+  const p = ctx.profile;
+  const now = ctx.now;
+  const nextMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+  const thisOn = isMinWeek(p, now), nextOn = isMinWeek(p, nextMon);
+  const set = (d: Date, on: boolean) => {
+    const k = weekKey(d);
+    const rest = (p.minWeeks ?? []).filter((x) => x !== k);
+    void saveProfile({ ...p, minWeeks: on ? [...rest, k] : rest });
+    setOpen(false);
+  };
+  const late = ((now.getDay() + 6) % 7) >= 4; // Friday–Sunday: next week can be chosen too
+  return (
+    <>
+      {thisOn || nextOn ? (
+        <div className="mt-3 rounded-2xl border border-rule px-4 py-3">
+          <div className="text-[15px] font-medium">{thisOn ? 'Minimivecka den här veckan' : 'Nästa vecka är en minimivecka'}</div>
+          <p className="mt-1 text-[14px] leading-snug text-ink2">2 gympass (Minimalist, helkropp) och 2 löppass (intervaller och långpass). Programmen pausas och fortsätter där de var veckan efter.</p>
+          <button onClick={() => set(thisOn ? now : nextMon, false)} className="mt-1 min-h-[44px] text-[14px] font-medium underline underline-offset-4">Ångra – kör hela veckan</button>
+        </div>
+      ) : (
+        <button onClick={() => setOpen(true)} className="mt-3 flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-rule px-4 text-left text-[15px]">
+          <span>Hinner du inte allt? Kör en minimivecka</span><ChevronRight size={18} strokeWidth={1.5} className="text-ink2" aria-hidden="true" />
+        </button>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} title="Minimivecka">
+        <div className="pb-4">
+          <p className="text-[15px] leading-snug">När veckan är för full: bara det viktigaste, så att formen hålls tills det lugnar sig.</p>
+          <ul className="mt-3">
+            <li className="border-t border-rule py-2.5 text-[15px] leading-snug"><b>2 gympass</b> – Minimalist: helkropp med få men tunga set. Två pass i veckan räcker för att behålla styrka och muskler.</li>
+            <li className="border-t border-rule py-2.5 text-[15px] leading-snug"><b>2 löppass</b> – intervallerna och långpasset, de två som håller konditionen bäst.</li>
+            <li className="border-t border-rule py-2.5 text-[15px] leading-snug"><b>Programmen pausas</b> – veckan räknas inte. Veckan efter fortsätter gym- och löpprogrammet där de var.</li>
+          </ul>
+          <div className="mt-4 flex flex-col gap-3">
+            <Primary onClick={() => set(now, true)}>Den här veckan</Primary>
+            {late && <button onClick={() => set(nextMon, true)} className="min-h-[48px] rounded-full border border-rule text-[15px] font-medium">Nästa vecka</button>}
+          </div>
+        </div>
+      </Sheet>
+    </>
   );
 }
 

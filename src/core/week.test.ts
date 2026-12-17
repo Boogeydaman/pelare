@@ -188,3 +188,25 @@ describe('Byta vilodag', () => {
     expect(p.days.slice(5).flatMap((d) => d.planned).length).toBe(Math.min(left, 2));
   });
 });
+
+describe('Minimivecka', () => {
+  const p = (minWeeks: string[]) => profile({ daysPerWeek: 6, gymDays: 3, minWeeks, enrollments: { gym: { programId: 'fullbody', startedAt: '2026-11-30T10:00:00' }, run: { programId: '10k', startedAt: '2026-11-30T10:00:00' }, mobility: { programId: 'whole', startedAt: '2026-11-30T10:00:00' } } } as Partial<Profile>);
+  it('2 gym + 2 löp, Minimalist-pass och intervaller först; programmen pausas och tar vid veckan efter', async () => {
+    const { programWeek } = await import('../modules/run/planner');
+    const { deloadWeek } = await import('../modules/gym/planner');
+    const mon = ctx(at('2026-12-14T08:00:00'), [log('run', '2026-12-01T17:00:00'), log('run', '2026-12-03T17:00:00'), log('run', '2026-12-05T17:00:00'), log('run', '2026-12-08T17:00:00')], p(['2026-12-14']));
+    const gym = MODULE_LIST.find((m) => m.id === 'gym')!, run = MODULE_LIST.find((m) => m.id === 'run')!;
+    expect(gym.weekly(mon).target).toBe(2);
+    expect(run.weekly(mon).target).toBe(2);
+    expect(gym.nextSession(mon).type).toMatch(/^min_/);
+    expect(['intervals', 'tempo', 'strides']).toContain(run.nextSession(mon).type);
+    expect(mains(plan(mon))).toHaveLength(4);
+    // The week after: the same programme week as the minimum week would have been.
+    const next = { ...mon, now: at('2026-12-21T08:00:00') };
+    expect(programWeek(next.profile, next.now)).toBe(programWeek(mon.profile, mon.now));
+    expect(deloadWeek(next).week).toBe(deloadWeek(mon).week);
+    expect(gym.weekly(next).target).toBe(3);
+    // Without the minimum week the programme moves on.
+    expect(programWeek(p([]), next.now)).toBe(programWeek(mon.profile, mon.now) + 1);
+  });
+});

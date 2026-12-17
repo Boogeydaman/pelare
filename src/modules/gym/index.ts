@@ -3,7 +3,7 @@ import { Dumbbell } from 'lucide-react';
 import { createElement } from 'react';
 import type { LibraryItem, Metric, SessionLog } from '../../core/types';
 import { QuickLog } from '../../shared/ui/fields';
-import { fmt1, gymDaysOf, logsOf, thisWeek, weeklySeries } from '../common';
+import { fmt1, gymDaysOf, isMinWeek, logsOf, thisWeek, weeklySeries } from '../common';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { EX, EXERCISES, GROUPS, MUSCLES, MUSCLE_NAME, type Exercise, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID } from './programs';
@@ -90,7 +90,7 @@ export const gym: TrainingModule = {
     { id: 'abs20', label: 'Hela magen', hint: '20 min · 20 övningar, 45 s arbete och 15 s vila', session: abSession(AB_WORKOUTS[3]) },
     { id: 'log', label: 'Logga i efterhand', hint: 'Ett pass du redan har gjort', to: '/gym/logga' },
   ],
-  weekly: (ctx) => ({ done: thisWeek(ctx, 'gym').length, target: gymDaysOf(ctx.profile), unit: 'pass' }),
+  weekly: (ctx) => ({ done: thisWeek(ctx, 'gym').length, target: isMinWeek(ctx.profile, ctx.now) ? Math.min(2, gymDaysOf(ctx.profile)) : gymDaysOf(ctx.profile), unit: 'pass' }),
   restUntil(ctx) {
     const r = gymRestUntil(ctx);
     return r && { until: r.until, title: r.title, why: `${muscleList(r.muscles)[0].toUpperCase()}${muscleList(r.muscles).slice(1)} är fortfarande trötta efter senaste gympasset` };

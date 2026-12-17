@@ -152,3 +152,22 @@ export function weekFit(profile: Profile): string | null {
   if (hard > 5) return `${hard} hårda pass i veckan (${gym} gym${hardRuns ? ` och ${hardRuns} hårda löppass` : ''}) ryms inte med högst två hårda dagar i rad – det går fem. Räkna med att ett pass i veckan får vänta, eller välj ett gympass färre.`;
   return null;
 }
+
+// ---------------------------------------------------------------- Minimum week
+
+/** Monday of the week as YYYY-MM-DD. */
+export const weekKey = (d: Date) => { const w = weekStart(d); return `${w.getFullYear()}-${String(w.getMonth() + 1).padStart(2, '0')}-${String(w.getDate()).padStart(2, '0')}`; };
+const keyDate = (k: string) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+
+/**
+ * A minimum week: when the week is too full, two gym sessions (the Minimalist sessions: full body, few hard
+ * sets – enough to keep strength and muscle) and two runs (the quality session and the long run). The
+ * programmes pause: the week after continues where they were. Not in hip rehab.
+ */
+export const isMinWeek = (profile: Profile, now: Date) => !!profile.minWeeks?.includes(weekKey(now)) && rehabPhase(profile, now) === null;
+
+/** Whole weeks a programme started at `started` has been paused before the week of `now` (minimum weeks). */
+export function pausedWeeks(profile: Profile, started: Date, now: Date): number {
+  const from = weekStart(started).getTime(), to = weekStart(now).getTime();
+  return (profile.minWeeks ?? []).filter((k) => { const t = keyDate(k).getTime(); return t >= from && t < to; }).length;
+}

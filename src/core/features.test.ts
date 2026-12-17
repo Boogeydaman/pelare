@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EX } from '../modules/gym/exercises';
 import { e1rm, plateauTip, similar, swapItem, weeklyTarget, type Done } from '../modules/gym/planner';
 import { splitWarning } from '../modules/gym/diary';
@@ -194,8 +194,12 @@ describe('Efter höftprotes', () => {
     const { tpl } = hipTemplate(at(p));
     expect(tpl.slots.map((x) => x.ex)).toContain('ankle_pumps');
     expect(tpl.slots.map((x) => x.ex)).toContain('supine_abd_slide');
-    expect(gymDaysOf(p)).toBe(7);
-    expect(runsPerWeekOf(p)).toBe(0);
+    // gymDaysOf reads the phase at the real date: pin the clock to a few days after the operation.
+    vi.useFakeTimers({ now: new Date('2026-11-25T10:00:00'), toFake: ['Date'] });
+    try {
+      expect(gymDaysOf(p)).toBe(7);
+      expect(runsPerWeekOf(p)).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 
   const both = (p: Profile, type: string) => [0, 1].flatMap((k) => hipTemplate(at(p, Array.from({ length: k }, (_, i) => ({ id: `h${i}`, module: 'gym' as const, type, title: '', startedAt: '2026-11-20T10:00:00', minutes: 20 })))).tpl.slots.map((x) => x.ex));

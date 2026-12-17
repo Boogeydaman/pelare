@@ -2,7 +2,7 @@ import { Footprints } from 'lucide-react';
 import { createElement } from 'react';
 import type { LibraryItem, Metric, ProgramOption, SessionLog } from '../../core/types';
 import { Field, NumberInput, QuickLog, parseNum } from '../../shared/ui/fields';
-import { fmt1, rehabCautious, runsPerWeekOf, thisWeek, weeklySeries } from '../common';
+import { fmt1, isMinWeek, rehabCautious, runsPerWeekOf, thisWeek, weeklySeries } from '../common';
 import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from './planner';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
@@ -107,7 +107,10 @@ export const run: TrainingModule = {
       { id: 'log', label: 'Logga i efterhand', hint: 'Sprang du med klockan?', to: '/lopning/logga' },
     ];
   },
-  weekly: (ctx) => ({ done: thisWeek(ctx, 'run').length, target: distanceWeek(ctx)?.week.runs ?? (program(ctx).id === 'walk' ? runsPerWeekOf(ctx.profile) : program(ctx).perWeek), unit: 'pass' }),
+  weekly: (ctx) => {
+    const normal = distanceWeek(ctx)?.week.runs ?? (program(ctx).id === 'walk' ? runsPerWeekOf(ctx.profile) : program(ctx).perWeek);
+    return { done: thisWeek(ctx, 'run').length, target: isMinWeek(ctx.profile, ctx.now) ? Math.min(2, normal) : normal, unit: 'pass' };
+  },
 
   programs: PROGRAMS,
   program(ctx) {
