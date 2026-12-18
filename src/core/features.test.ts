@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EX } from '../modules/gym/exercises';
-import { e1rm, plateauTip, similar, swapItem, weeklyTarget, type Done } from '../modules/gym/planner';
+import { e1rm, muscleTargets, plateauTip, similar, swapItem, type Done } from '../modules/gym/planner';
 import { splitWarning } from '../modules/gym/diary';
 import { hipTemplate, hipAdjust } from '../modules/gym/hip';
 import { gymDaysOf, rehabCautious, rehabPhase, runsPerWeekOf, waitingFor } from '../modules/common';
@@ -128,12 +128,13 @@ describe('Bålpass', () => {
 });
 
 describe('Få gympass i veckan', () => {
-  it('veckomålet per muskel följer antalet pass, aldrig under minsta dosen', () => {
-    expect(weeklyTarget('muscle', 2)).toBe(6);
-    expect(weeklyTarget('stronger', 2)).toBe(6);
-    expect(weeklyTarget('muscle', 4)).toBe(12);
-    expect(weeklyTarget('muscle', 5)).toBe(14);
-    expect(weeklyTarget('maintain', 1)).toBe(4);
+  it('krav 4: dagarna ändrar inte målen – tiden gör det, och appen säger det', () => {
+    const at = (gymDays: number) => muscleTargets({ profile: { ...profile, goals: { ...profile.goals, gym: 'muscle' }, gymDays }, checkin: { date: '2026-11-22', feeling: 'okej', minutes: 60, place: 'gym' } });
+    expect(at(3).per.chest).toEqual({ min: 9, goal: 12 });
+    expect(at(4).per.chest).toEqual({ min: 9, goal: 12 });
+    // Two sessions of 60 min: 44 sets – about 70 % of the 60 the targets need.
+    expect(at(2).note).toMatch(/Med 2 pass à 60 min räcker tiden till ungefär 70 % av målet/);
+    expect(at(2).per.chest!.min).toBeLessThan(9);
   });
 
   it('varnar när ett 4-dagarsprogram körs två dagar och föreslår helkropp', () => {

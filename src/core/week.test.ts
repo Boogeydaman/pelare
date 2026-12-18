@@ -158,7 +158,7 @@ describe('Trötta muskler flyttar gympasset', () => {
     gym('2026-12-01T17:00:00', 'ppl_legs1', [['squat', 3]]), gym('2026-12-02T17:00:00', 'ppl_push1', [['bench', 3]]), gym('2026-12-03T17:00:00', 'ppl_pull1', [['pullup', 3]]),
     gym('2026-12-04T17:00:00', 'ppl_legs2', [['rdl', 3]]), gym('2026-12-05T17:00:00', 'ppl_push2', [['ohp', 3]]), gym('2026-12-08T17:00:00', 'ppl_pull2', [['cable_row', 3]]),
     log('run', '2026-12-07T17:00:00'), log('run', '2026-12-09T17:00:00'),
-    gym('2026-12-10T17:00:00', 'ppl_legs1', [['pullup', 3], ['cable_row', 3], ['dips', 3], ['ohp', 3], ['lateral_db', 3]]),
+    gym('2026-12-10T17:00:00', 'ppl_legs1', [['pullup', 3], ['cable_row', 3], ['dips', 6], ['ohp', 3], ['lateral_db', 3]]),
   ];
   it('kvällen efter: i morgon blir det löpning, gympasset kommer dagen efter', () => {
     const c = ctx(at('2026-12-10T20:00:00'), logs, p);

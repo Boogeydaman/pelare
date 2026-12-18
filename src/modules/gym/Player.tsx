@@ -414,11 +414,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
             <h2 className="mt-6 text-[13px] font-semibold uppercase tracking-[0.1em]" style={{ color: ON_DIM }}>Hellre något annat? Välj fokus</h2>
             <Dim className="mt-1 text-[13px] leading-snug">Ringen visar veckans set mot målet. Förslaget ovan byts till ett superset med den motsatta muskeln.</Dim>
             <div className="mt-3 grid grid-cols-4 gap-x-2 gap-y-4">
-              {mw.muscles.map(({ m, done, off }) => (
+              {mw.muscles.map(({ m, done, goal, off }) => (
                 <button key={m} disabled={!!off} onClick={() => setFocus(focus === m ? undefined : m)} aria-pressed={focus === m}
-                  className="flex flex-col items-center gap-1 disabled:opacity-40" aria-label={`${MUSCLE_NAME[m]}: ${Math.round(done)} av ${mw.goal} set${off ? `, ${off === 'i dag' ? 'tränad i dag' : 'fortfarande trött'}` : ''}`}>
+                  className="flex flex-col items-center gap-1 disabled:opacity-40" aria-label={`${MUSCLE_NAME[m]}: ${Math.round(done)} av ${goal} set${off ? `, ${off === 'i dag' ? 'tränad i dag' : 'fortfarande trött'}` : ''}`}>
                   <span className="rounded-full p-0.5" style={focus === m ? { boxShadow: '0 0 0 2px rgb(var(--onpillar))' } : undefined}>
-                    <Ring progress={Math.min(1, done / mw.goal)} size={56}>
+                    <Ring progress={Math.min(1, done / goal)} size={56}>
                       <span className="num text-[13px] font-semibold">{Math.round(done)}</span>
                     </Ring>
                   </span>

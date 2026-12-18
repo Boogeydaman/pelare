@@ -5,7 +5,7 @@
 import type { ModuleCtx } from '../modules/types';
 import { MODULE_LIST } from '../modules/registry';
 import { EX, MUSCLE_NAME, MUSCLES, loadUnit, type Muscle } from '../modules/gym/exercises';
-import { volume, weeklyTarget } from '../modules/gym/planner';
+import { muscleTargets, volume } from '../modules/gym/planner';
 import { gymDaysOf, isMinWeek, weekKey } from '../modules/common';
 import { km, runs } from '../modules/run/planner';
 import { fmtPaceS, fmtTime, paceZones } from '../modules/run/pace';
@@ -65,7 +65,9 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
   p(`- Gympass per vecka: ${gymDaysOf(profile)}. Träningspass totalt per vecka: ${profile.daysPerWeek}.`);
   p(`- Tränar: ${profile.places.map((x) => PLACE[x] ?? x).join(', ')}${profile.homeEquipment.length ? ` (hemma: ${profile.homeEquipment.join(', ')})` : ''}`);
   if (profile.trainingDays?.length) p(`- Valda träningsdagar: ${profile.trainingDays.map((d) => ['mån', 'tis', 'ons', 'tor', 'fre', 'lör', 'sön'][d]).join(', ')}`);
-  p(`- Veckomål, set per muskel (appens mål): ${weeklyTarget(profile.goals.gym, gymDaysOf(profile))} set`);
+  const T = muscleTargets(ctx);
+  p(`- Mål per muskel, hårda set på 7 dagar (minst–sikta på; sammansatta övningar räknas med koefficient): ${(Object.entries(T.per) as [Muscle, { min: number; goal: number }][]).map(([m, t]) => `${MUSCLE_NAME[m].toLowerCase()} ${t.min}–${t.goal}`).join(', ')}${T.note ? `. ${T.note}` : ''}`);
+  if (profile.musclePriority && Object.keys(profile.musclePriority).length) p(`- Prioritet: ${Object.entries(profile.musclePriority).map(([m, v]) => `${MUSCLE_NAME[m as Muscle]?.toLowerCase() ?? m} ${v}`).join(', ')}`);
   for (const m of MODULE_LIST) {
     try {
       const v = m.program(ctx);

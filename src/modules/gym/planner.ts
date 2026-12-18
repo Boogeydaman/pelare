@@ -1,8 +1,8 @@
 // Gym planner: picks exercises for the place, sets loads with double progression,
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
-import type { ExerciseResult, Goals, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
-import { DROP_PCT, RIR_OF_FEEL, STEPS_BY_RIR } from './config';
+import type { ExerciseResult, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
+import { type Priority, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
 import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
@@ -15,19 +15,54 @@ export { canDo, equipmentAt };
 
 // ---------------------------------------------------------------- Rules used here (see docs/SPEC.md section 6)
 
-/**
- * strength.weekly_sets: 10–20 hard sets per muscle and week [1][2]; minimum dose 4–6 [11].
- * The goal sets the ceiling, the number of gym days what is realistic: about 3 hard sets per muscle
- * and session, so 2 sessions aim for the minimum dose (6) instead of a target that can't be reached.
- */
-export function weeklyTarget(goal: Goals['gym'], gymDays = 4): number {
-  const byGoal = goal === 'muscle' ? 14 : goal === 'stronger' ? 10 : 6;
-  return Math.max(4, Math.min(byGoal, gymDays * 3));
+/** Krav 4: a muscle's weekly target in fractional sets – at least `min`, aim for `goal`. */
+export interface MuscleGoal { min: number; goal: number }
+export interface Targets {
+  per: Partial<Record<Muscle, MuscleGoal>>;
+  /** Share of the full targets the time allows, 0–1. */
+  share: number;
+  budget: number;
+  minutes: number;
+  days: number;
+  /** Said when the time does not reach the full targets. */
+  note?: string;
 }
-/** strength.session_cap: about 10 hard sets per muscle and session (H, [14]; Dr Mike: 10–12). */
-export const SESSION_CAP = 10;
-/** Hours a muscle needs after a hard session before it is trained hard again (H; Dr Mike: never train sore muscles). */
-const RECOVERY_H = 44;
+type TargetCtx = Pick<ModuleCtx, 'profile' | 'checkin'> & { recentCheckins?: ModuleCtx['recentCheckins'] };
+
+/** The time you usually have for a session: the median of recent check-ins, today's included. */
+export function usualMinutes(ctx: TargetCtx): number {
+  const m = [...(ctx.recentCheckins ?? []).map((c) => c.minutes), ctx.checkin.minutes].filter((x): x is number => typeof x === 'number' && x > 0).sort((a, b) => a - b);
+  return m.length ? m[Math.floor(m.length / 2)] : 60;
+}
+export const priorityOf = (profile: Profile, m: Muscle): Priority => profile.musclePriority?.[m] ?? 'normal';
+const half = (x: number) => Math.round(x * 2) / 2;
+
+/**
+ * Krav 4: weekly targets per muscle – the spec's [min, mål] × the goal (muscle 1, stronger 0.7, maintain 0.4)
+ * × your priority (focus 1.3, maintenance 0.4). The number of days does not change them, but the time does:
+ * the budget is days × the sets that fit in your usual session, and when it is under the 60 sets the core
+ * list needs, every target scales down – a target the time cannot reach is never shown.
+ */
+export function muscleTargets(ctx: TargetCtx): Targets {
+  const days = gymDaysOf(ctx.profile);
+  const minutes = usualMinutes(ctx);
+  const budget = days * Math.floor(Math.max(0, minutes - 5) * 60 / SEC_PER_SET);
+  const share = Math.min(1, budget / REFERENCE_SETS);
+  const g = GOAL_SCALE[ctx.profile.goals.gym] ?? 1;
+  const per: Targets['per'] = {};
+  for (const [m, [lo, hi]] of Object.entries(MUSCLE_TARGET) as [Muscle, [number, number]][]) {
+    const k = g * PRIORITY_SCALE[priorityOf(ctx.profile, m)] * share;
+    per[m] = { min: half(Math.min(WEEK_CAP, lo * k)), goal: half(Math.min(WEEK_CAP, hi * k)) };
+  }
+  const note = share < 0.95 ? `Med ${days} pass à ${minutes} min räcker tiden till ungefär ${Math.round(share * 10) * 10} % av målet.` : undefined;
+  return { per, share, budget, minutes, days, note };
+}
+/** Krav 4: how much a muscle counts when choosing what to fill – its priority, 0 without a target. */
+export const weightOf = (profile: Profile, m: Muscle) => (MUSCLE_TARGET[m] ? PRIORITY_SCALE[priorityOf(profile, m)] : 0);
+/** The aim for a muscle this week, 0 without a target. */
+export const aimOf = (t: Targets, m: Muscle) => t.per[m]?.goal ?? 0;
+/** Fractional sets a list of planned items gives a muscle. */
+export const itemSets = (items: { id: string; sets: number }[], m: Muscle) => items.reduce((a, i) => a + setsFor(i.id, m, i.sets), 0);
 
 // ---------------------------------------------------------------- Rest between sets
 
@@ -314,27 +349,82 @@ export const targetText = (t: number[]) => (t.every((x) => x === t[0]) ? String(
 
 // ---------------------------------------------------------------- Volume and recovery
 
-/** Hard sets per muscle (primary 1, secondary 0.5) since `from`. */
-export function volume(logs: SessionLog[], from: Date): Record<Muscle, number> {
+/** Krav 4: how much one set counts for each muscle, 0–1 – primary 1 and secondary 0.5, with the spec's changes. */
+export function coefOf(ex: Exercise): Partial<Record<Muscle, number>> {
+  const o = COEF_OVERRIDE[ex.id];
+  if (o === 'none') return {};
+  const c: Partial<Record<Muscle, number>> = {};
+  ex.secondary.forEach((m) => { c[m] = 0.5; });
+  ex.primary.forEach((m) => { c[m] = 1; });
+  return o ? { ...c, ...o } : c;
+}
+/** Fractional sets an exercise gives a muscle. */
+export const setsFor = (id: string, m: Muscle, sets: number) => (EX[id] ? (coefOf(EX[id])[m] ?? 0) * sets : 0);
+/** Krav 7: an exercise whose last set had 4+ reps left counts half – those sets were far from failure. */
+const easyFactor = (r: ExerciseResult) => (r.unit !== 'sek' && (r.rir ?? (r.feel ? RIR_OF_FEEL[r.feel] : 2)) >= 4 ? EASY_SET_FACTOR : 1);
+
+/** Fractional hard sets per muscle in [from, to). */
+export function volume(logs: SessionLog[], from: Date, to?: Date): Record<Muscle, number> {
   const v = Object.fromEntries(MUSCLES.map((m) => [m, 0])) as Record<Muscle, number>;
   for (const l of logs) {
-    if (l.data?.kind !== 'strength' || new Date(l.startedAt) < from) continue;
+    if (l.data?.kind !== 'strength' || new Date(l.startedAt) < from || (to && new Date(l.startedAt) >= to)) continue;
     for (const r of l.data.exercises) {
       const ex = EX[r.id];
       if (!ex) continue;
-      ex.primary.forEach((m) => { if (m in v) v[m] += r.sets.length; });
-      ex.secondary.forEach((m) => { if (m in v) v[m] += r.sets.length * 0.5; });
+      const f = easyFactor(r) * r.sets.length;
+      for (const [m, c] of Object.entries(coefOf(ex)) as [Muscle, number][]) if (m in v) v[m] += c * f;
     }
   }
   return v;
 }
 
-export const weekVolume = (ctx: ModuleCtx) => volume(ctx.logs, weekStart(ctx.now));
+/**
+ * Krav 6: one window for all volume – the 7 days before the session (its planned start). The calendar week
+ * is only used to count sessions in the week. So a session on Monday and one on Sunday with the same last
+ * 7 days get the same 4th sets, finishers and extra time.
+ */
+export const weekVolume = (ctx: ModuleCtx) => volume(ctx.logs, new Date(ctx.now.getTime() - 7 * 864e5), ctx.now);
 
-/** Muscles trained with at least 3 sets in the last RECOVERY_H hours. */
+const tau = (m: Muscle) => (BIG_MUSCLES.includes(m) ? TAU_BIG : TAU_SMALL);
+/**
+ * Krav 6: fatigue per muscle at a moment – each set's coefficient × an RIR factor (1 at 0–1 left, 0.8 at 2,
+ * 0.6 at 3, 0.3 at 4+, 0.8 without an answer), decaying with the muscle's time constant (36 h for the big
+ * muscles, 24 h for the rest). Only the last set (and the first, when answered) has an RIR.
+ */
+export function fatigue(logs: SessionLog[], at: Date): Record<Muscle, number> {
+  const f = Object.fromEntries(MUSCLES.map((m) => [m, 0])) as Record<Muscle, number>;
+  const t = at.getTime();
+  for (const l of logs) {
+    if (l.module !== 'gym' || l.data?.kind !== 'strength') continue;
+    const start = new Date(l.startedAt).getTime();
+    if (start >= t || t - start > 6 * 864e5) continue;
+    for (const r of l.data.exercises) {
+      const ex = EX[r.id];
+      if (!ex) continue;
+      const c = Object.entries(coefOf(ex)) as [Muscle, number][];
+      r.sets.forEach((st, k) => {
+        const h = (t - (st.t1 ?? start)) / 3600e3;
+        if (h < 0) return;
+        const rir = k === r.sets.length - 1 ? (r.rir ?? (r.feel ? RIR_OF_FEEL[r.feel] : undefined)) : k === 0 ? r.firstRir : undefined;
+        const w = RIR_FATIGUE(rir);
+        for (const [m, cv] of c) if (m in f) f[m] += cv * w * Math.exp(-h / tau(m));
+      });
+    }
+  }
+  return f;
+}
+
+/** Krav 6: muscles still tired now (fatigue over 1.5 – about 3 hard sets in the last day, 6 in the last two). */
 export function notRecovered(ctx: ModuleCtx): Muscle[] {
-  const v = volume(ctx.logs, new Date(ctx.now.getTime() - RECOVERY_H * 3600_000));
-  return MUSCLES.filter((m) => v[m] >= 3);
+  const f = fatigue(ctx.logs, ctx.now);
+  return MUSCLES.filter((m) => f[m] > TIRED_AT);
+}
+
+/** Krav 6: the coach's fatigue per body part from the same model – the part's most tired big muscle / 6, at most 1. */
+export function bodyPartFatigue(logs: SessionLog[], at: Date): { legs: number; upper: number } {
+  const f = fatigue(logs, at);
+  const part = (ms: Muscle[]) => Math.min(1, Math.max(...ms.map((m) => f[m])) / COACH_DIVISOR);
+  return { legs: part(['quads', 'hamstrings', 'glutes']), upper: part(['chest', 'lats', 'upper_back']) };
 }
 
 // ---------------------------------------------------------------- Programs and sessions
@@ -425,6 +515,24 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
       own.push(`${EX[pick].name} i stället för ${r.base.name.toLowerCase()}`);
       // The rep range is the exercise's own (krav 2); the template's notes and % loads belonged to the other exercise.
       r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets };
+    }
+  }
+  // Krav 6: the lower back – at most one barbell hinge per session, and no deadlift two sessions in a row.
+  const back: string[] = [];
+  if (!special0) {
+    const lastGym = ctx.logs.find((l) => l.module === 'gym' && l.data?.kind === 'strength' && new Date(l.startedAt) < ctx.now);
+    const deadliftLast = lastGym?.data?.kind === 'strength' && lastGym.data.exercises.some((e) => e.id === 'deadlift');
+    let hinged = false;
+    for (const r of resolved) {
+      if (!BARBELL_HINGE.has(r.base.id)) continue;
+      if (!hinged && !(r.base.id === 'deadlift' && deadliftLast)) { hinged = true; continue; }
+      const ids = new Set(resolved.map((x) => x.base.id));
+      const alt = ['rdl', 'db_rdl', 'hip_thrust', 'sl_rdl', 'back_ext', 'leg_curl']
+        .find((id) => !ids.has(id) && EX[id]?.needs.every((n) => eq.has(n)) && !(hinged && BARBELL_HINGE.has(id)));
+      if (!alt) continue;
+      back.push(`${EX[alt].name} i stället för ${r.base.name.toLowerCase()}`);
+      if (BARBELL_HINGE.has(alt)) hinged = true;
+      r.base = EX[alt]; r.slot = { ex: alt, sets: r.slot.sets };
     }
   }
   // Krav 2: in Rullande the rep range belongs to the exercise – templates only set sets and order. Fixed
@@ -528,7 +636,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   if (finish.length && lowRest) finish.push('Vilan ligger i nedre delen av sitt spann i dag för att avslutningen ska få plats – fler set ger mer än några sekunders längre vila.');
 
   const week = weekVolume(ctx);
-  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const T = muscleTargets(ctx);
 
   // Time left over and the week behind: a 4th set on the big lifts (3–4 sets on the main compound lifts is
   // the usual hypertrophy prescription, e.g. Nippard, Israetel), as long as the muscle is still under the
@@ -537,12 +645,12 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const extra: string[] = [];
   // Never when the rests were already cut to fit: then the time is not left over.
   if (!deload && !fitted.length && gymGap < 10 && ctx.checkin.feeling !== 'trott' && ctx.checkin.feeling !== 'sjuk' && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core')) {
-    const session = (m: Muscle) => items.reduce((a, i) => a + ((EX[i.id]?.primary ?? []).includes(m) ? i.sets : 0), 0);
+    const session = (m: Muscle) => itemSets(items, m);
     for (const it of items) {
       const ex = EX[it.id];
       if (!ex?.compound || it.unit === 'sek' || it.sets >= 4 || it.sets < 3) continue;
-      const behind = ex.primary.some((m) => week[m] !== undefined && week[m] + session(m) < goal);
-      if (!behind || ex.primary.some((m) => session(m) + 1 > SESSION_CAP)) continue;
+      const behind = ex.primary.some((m) => week[m] + session(m) < aimOf(T, m));
+      if (!behind || ex.primary.some((m) => session(m) + 1 > SESSION_CAP || week[m] + session(m) + 1 > WEEK_CAP)) continue;
       it.sets++;
       if (est() > limit) { it.sets--; continue; }
       extra.push(it.name);
@@ -550,18 +658,19 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   }
 
   const hit = [...new Set(items.flatMap((i) => EX[i.id]?.primary ?? []))];
-  const low = hit.filter((m) => week[m] < goal).sort((a, b) => week[a] - week[b]).slice(0, 2);
+  const low = hit.filter((m) => T.per[m] && week[m] < T.per[m]!.min).sort((a, b) => week[a] / aimOf(T, a) - week[b] / aimOf(T, b)).slice(0, 2);
   const tired = notRecovered(ctx).filter((m) => hit.includes(m));
 
   const reasons = [
     ...(deload ? [`Deloadvecka (vecka ${deloadWeek(ctx).week}): halva seten, samma vikt och 3–4 reps kvar. Tröttheten hinner släppa – nästa vecka är du starkare.`] : []),
     ...(opts.reasons ?? []),
     ...fitted,
-    ...(low.length ? [`${low.map((m) => MUSCLE_NAME[m]).join(' och ')}: ${low.map((m) => fmtKg(week[m])).join(' och ')} av ${goal} set den här veckan.`] : []),
+    ...(low.length ? [`${low.map((m) => `${MUSCLE_NAME[m]} ${fmtKg(week[m])} av ${fmtKg(aimOf(T, m))}`).join(', ')} set de senaste sju dagarna.`] : []),
     ...progress,
-    ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och veckans set ligger efter målet.`] : []),
+    ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och de senaste sju dagarnas set ligger efter målet.`] : []),
     ...moved,
     ...finish,
+    ...(back.length ? [`För ländryggen: ${back.join(', ')} – högst ett tungt höftlyft med skivstång per pass och aldrig marklyft två pass i rad.`] : []),
     ...(own.length ? [`Dina övningar: ${own.slice(0, 2).join(', ')}. Samma övningar vecka efter vecka gör att du kan öka vikten.`] : []),
     ...(swapped.length ? [`Anpassat ${place === 'travel' ? 'utan utrustning' : place === 'home' ? 'för hemma' : 'för gymmet'}: ${swapped.slice(0, 3).join(', ').toLowerCase()} i stället för programmets övningar. Passet räknas i programmet som vanligt.`] : []),
     ...(tired.length >= 2 ? [`${tired.slice(0, 2).map((m) => MUSCLE_NAME[m]).join(' och ')} tränades hårt nyss – vänta gärna en dag.`] : []),
@@ -673,11 +782,6 @@ function nextGymDay(ctx: ModuleCtx, now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, h);
 }
 
-/** How much each muscle weighs when choosing the next session: big muscles first; small ones get work from the compound lifts too. */
-const PICK_WEIGHT: Record<Muscle, number> = {
-  chest: 1, lats: 1, upper_back: 1, quads: 1, hamstrings: 1, glutes: 0.8, side_delt: 0.7,
-  triceps: 0.6, biceps: 0.6, calves: 0.6, rear_delt: 0.5, front_delt: 0.4, abs: 0.4, traps: 0.3, forearms: 0.3,
-};
 /** The three movement families – each should come twice a week (strength.frequency). */
 const FAMILY: Record<'press' | 'drag' | 'ben', Muscle[]> = {
   press: ['chest', 'triceps', 'front_delt', 'side_delt'], drag: ['lats', 'upper_back', 'biceps', 'rear_delt'], ben: ['quads', 'hamstrings', 'glutes', 'calves'],
@@ -724,9 +828,13 @@ export function rollingAhead(ctx: ModuleCtx, program: GymProgram): { tpl: Sessio
 
 function rollingPick(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplate; index: number; sore: number } {
   const days = gymDaysOf(ctx.profile);
-  const goal = weeklyTarget(ctx.profile.goals.gym, days);
+  const T = muscleTargets(ctx);
   const week = weekVolume(ctx);
-  const tired = new Set(notRecovered(ctx));
+  // Krav 6, the same fatigue model: choosing between sessions avoids muscles at half the "tired" level too,
+  // so sessions on back-to-back days spread the work (tired itself, over 1.5, is for waiting and the texts).
+  const fat = fatigue(ctx.logs, ctx.now);
+  const tired = new Set(MUSCLES.filter((m) => fat[m] > TIRED_AT));
+  const W = (m: Muscle) => weightOf(ctx.profile, m);
   const from = weekStart(ctx.now).getTime();
   const gym = ctx.logs.filter((l) => l.module === 'gym' && !l.type.startsWith('core')).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   const recent = gym.slice(0, 4).map((l) => l.type);
@@ -752,28 +860,28 @@ function rollingPick(ctx: ModuleCtx, program: GymProgram): { tpl: SessionTemplat
   let best = pool[0] ?? program.sessions[0], bestScore = -Infinity;
   for (const tpl of pool) {
     let need = 0, sore = 0;
-    const give: Partial<Record<Muscle, number>> = {}; // primary + half the secondary sets
+    const give: Partial<Record<Muscle, number>> = {}; // fractional sets (krav 4)
     for (const slot of tpl.slots) {
       const ex = EX[slot.ex];
       if (!ex) continue;
-      for (const m of ex.primary) { give[m] = (give[m] ?? 0) + slot.sets; if (tired.has(m)) sore += (PICK_WEIGHT[m] ?? 0.3) * slot.sets; }
-      for (const m of ex.secondary) give[m] = (give[m] ?? 0) + slot.sets * 0.5;
+      for (const [m, c] of Object.entries(coefOf(ex)) as [Muscle, number][]) give[m] = (give[m] ?? 0) + c * slot.sets;
+      for (const m of ex.primary) if (tired.has(m)) sore += Math.max(W(m), 0.3) * slot.sets;
     }
     // Fair share: what a muscle still lacks this week, split over the sessions left. Sets up to the share
     // count fully, sets beyond it (up to what is lacking) a third – so sessions that fill many muscles a
     // fair amount win over sessions that fill one muscle far more than this session needs to.
     for (const [m, sets] of Object.entries(give) as [Muscle, number][]) {
       if (!(m in week)) continue;
-      const lack = Math.max(0, goal - week[m]);
+      const lack = Math.max(0, aimOf(T, m) - week[m]);
       const share = lack / left;
-      need += (PICK_WEIGHT[m] ?? 0.3) * (Math.min(sets, share) + Math.max(0, Math.min(sets, lack) - share) / 3);
-      // Past ~20 hard sets a week more does little: sessions that would push a muscle beyond it lose points.
-      need -= (PICK_WEIGHT[m] ?? 0.3) * Math.max(0, week[m] + sets - 20);
+      need += W(m) * (Math.min(sets, share) + Math.max(0, Math.min(sets, lack) - share) / 3);
+      // Past 20 hard sets a week more does little (krav 4): sessions that would push a muscle beyond it lose points.
+      need -= Math.max(W(m), 0.5) * Math.max(0, week[m] + sets - WEEK_CAP);
     }
     const f = famSets((m) => give[m] ?? 0);
     let freq = 0, covers = 0;
     for (const k of Object.keys(f) as (keyof typeof FAMILY)[]) {
-      if (f[k] >= 3) { covers++; if (exposures[k] < 2) freq += 6 * (2 - exposures[k]) / left; }
+      if (f[k] >= 3) { covers++; if (exposures[k] < 2) freq += 12 * (2 - exposures[k]) / left; }
     }
     const k = recent.indexOf(tpl.type);
     // The week's last session: cover the families that still lack their second session, not just one.
@@ -808,25 +916,26 @@ export const ANTAGONIST: Partial<Record<Muscle, Muscle>> = {
 
 /** This week's sets per muscle, counting today's session, and whether it is off limits now (trained today or still tired). */
 export function muscleWeek(ctx: ModuleCtx, today: ExerciseResult[]) {
-  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const T = muscleTargets(ctx);
   const week = weekVolume(ctx);
   const trainedToday = new Set<Muscle>();
   for (const r of today) {
     const ex = EX[r.id];
     if (!ex || !r.sets.length) continue;
-    ex.primary.forEach((m) => { week[m] += r.sets.length; trainedToday.add(m); });
-    ex.secondary.forEach((m) => { week[m] += r.sets.length * 0.5; });
+    for (const [m, c] of Object.entries(coefOf(ex)) as [Muscle, number][]) { week[m] += c * r.sets.length; if (c >= 1) trainedToday.add(m); }
   }
   const tired = new Set(notRecovered(ctx));
   const off = (m: Muscle): 'i dag' | 'trött' | null => (trainedToday.has(m) ? 'i dag' : tired.has(m) ? 'trött' : null);
-  return { goal, week, off, muscles: EXTRA_MUSCLES.map((m) => ({ m, done: week[m], off: off(m) })) };
+  const goal = (m: Muscle) => Math.max(1, aimOf(T, m));
+  return { T, goal, week, off, muscles: EXTRA_MUSCLES.map((m) => ({ m, done: week[m], goal: goal(m), off: off(m) })) };
 }
 
 export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes: number, focus?: Muscle, superset = false): Extra {
   const { goal, week, off: offWhy } = muscleWeek(ctx, today);
   const off = (m: Muscle) => offWhy(m) !== null;
-  let behind = EXTRA_MUSCLES.filter((m) => !off(m) && week[m] < goal)
-    .sort((a, b) => (goal - week[b]) * (PICK_WEIGHT[b] ?? 0.3) - (goal - week[a]) * (PICK_WEIGHT[a] ?? 0.3));
+  const W = (m: Muscle) => Math.max(weightOf(ctx.profile, m), 0.3);
+  let behind = EXTRA_MUSCLES.filter((m) => !off(m) && week[m] < goal(m))
+    .sort((a, b) => (goal(b) - week[b]) * W(b) - (goal(a) - week[a]) * W(a));
   // A chosen focus goes first (also when it is on target); in a superset its opposite muscle comes next.
   const lead = focus ?? behind[0];
   if (lead) behind = [lead, ...behind.filter((m) => m !== lead)];
@@ -931,21 +1040,22 @@ export function gymRestUntil(ctx: ModuleCtx): { until: Date; title: string; musc
   const program = programOf(ctx.profile);
   if (program.id === 'hip_rehab') return null;
   const h = usualHour(ctx);
+  // Krav 6: the session waits while a big muscle it trains (2+ sets as a main muscle) is still tired.
   const soreAt = (t: Date) => {
     const c = { ...ctx, now: t };
-    const tired = new Set(notRecovered(c));
+    const f = fatigue(c.logs, t);
     const { tpl } = nextTemplate(c, program);
     const hit = new Map<Muscle, number>();
-    for (const sl of tpl.slots) for (const m of EX[sl.ex]?.primary ?? []) if (tired.has(m)) hit.set(m, (hit.get(m) ?? 0) + (PICK_WEIGHT[m] ?? 0.3) * sl.sets);
-    const total = [...hit.values()].reduce((a, b) => a + b, 0);
-    return { total, title: tpl.title, muscles: [...hit.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m) };
+    for (const sl of tpl.slots) for (const m of EX[sl.ex]?.primary ?? []) if (BIG_MUSCLES.includes(m)) hit.set(m, (hit.get(m) ?? 0) + sl.sets);
+    const muscles = [...hit.entries()].filter(([m, n]) => n >= 2 && f[m] > TIRED_AT).sort((a, b) => f[b[0]] - f[a[0]]).map(([m]) => m);
+    return { title: tpl.title, muscles };
   };
   const first = trainingTime(ctx, ctx.now);
   const now = soreAt(first);
-  if (now.total <= 3) return null;
+  if (!now.muscles.length) return null;
   for (let d = 1; d <= 4; d++) {
     const t = new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate() + d, h);
-    if (soreAt(t).total <= 3) return { until: new Date(t.getFullYear(), t.getMonth(), t.getDate()), title: now.title, muscles: now.muscles };
+    if (!soreAt(t).muscles.length) return { until: new Date(t.getFullYear(), t.getMonth(), t.getDate()), title: now.title, muscles: now.muscles };
   }
   return null;
 }
@@ -1015,22 +1125,24 @@ function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, log
  * muscle drive growth (Schoenfeld 2017 [2]); sets past the target add little.
  */
 function rebalance(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: Map<string, string[]>): string[] {
-  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
-  const recent = volume(ctx.logs.filter((l) => new Date(l.startedAt) < ctx.now), new Date(ctx.now.getTime() - 6 * 864e5));
+  const T = muscleTargets(ctx);
+  const goal = (m: Muscle) => aimOf(T, m);
+  const W = (m: Muscle) => weightOf(ctx.profile, m);
+  const recent = weekVolume(ctx);
   const tired = new Set(notRecovered(ctx));
-  const sess = (m: Muscle) => items.reduce((a, i) => a + (EX[i.id]?.primary.includes(m) ? i.sets : EX[i.id]?.secondary.includes(m) ? i.sets * 0.5 : 0), 0);
+  const sess = (m: Muscle) => itemSets(items, m);
   const notes: string[] = [];
   for (let k = items.length - 1; k >= 0; k--) {
     const d = items[k], ex = EX[d.id];
     if (!ex || ex.compound || d.unit === 'sek' || ex.primary.includes('abs')) continue;
-    if (!ex.primary.every((m) => recent[m] + sess(m) - d.sets >= goal)) continue;
+    if (!ex.primary.every((m) => recent[m] + sess(m) - d.sets >= goal(m))) continue;
     const inSession = new Set(items.flatMap((i) => EX[i.id]?.primary ?? []));
-    const want = REBALANCE.filter((m) => !tired.has(m) && !inSession.has(m) && recent[m] + sess(m) < goal - 2)
-      .sort((a, b) => (goal - recent[b] - sess(b)) * (PICK_WEIGHT[b] ?? 0.3) - (goal - recent[a] - sess(a)) * (PICK_WEIGHT[a] ?? 0.3));
+    const want = REBALANCE.filter((m) => W(m) > 0 && !tired.has(m) && !inSession.has(m) && recent[m] + sess(m) < goal(m) - 2)
+      .sort((a, b) => (goal(b) - recent[b] - sess(b)) * W(b) - (goal(a) - recent[a] - sess(a)) * W(a));
     for (const m of want) {
       const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
       if (!n) continue;
-      notes.push(`${n.name} i stället för ${d.name.toLowerCase()}: ${MUSCLE_NAME[ex.primary[0]].toLowerCase()} har redan ${fmtKg(recent[ex.primary[0]] + sess(ex.primary[0]) - d.sets)} set senaste veckan, ${MUSCLE_NAME[m].toLowerCase()} ${fmtKg(recent[m] + sess(m))} av ${goal}.`);
+      notes.push(`${n.name} i stället för ${d.name.toLowerCase()}: ${MUSCLE_NAME[ex.primary[0]].toLowerCase()} har redan ${fmtKg(recent[ex.primary[0]] + sess(ex.primary[0]) - d.sets)} set senaste veckan, ${MUSCLE_NAME[m].toLowerCase()} ${fmtKg(recent[m] + sess(m))} av ${fmtKg(goal(m))}.`);
       const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
       items[k] = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: d.sets }, lastDone(ctx.logs, n.id), o);
       break;
@@ -1047,21 +1159,23 @@ function rebalance(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
  * drive growth (Schoenfeld 2017 [2]).
  */
 function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: Map<string, string[]>, fits: () => boolean): string[] {
-  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
-  const recent = volume(ctx.logs.filter((l) => new Date(l.startedAt) < ctx.now), new Date(ctx.now.getTime() - 6 * 864e5));
+  const T = muscleTargets(ctx);
+  const goal = (m: Muscle) => aimOf(T, m);
+  const W = (m: Muscle) => weightOf(ctx.profile, m);
+  const recent = weekVolume(ctx);
   const tired = new Set(notRecovered(ctx));
-  const sess = (m: Muscle) => items.reduce((a, i) => a + (EX[i.id]?.primary.includes(m) ? i.sets : EX[i.id]?.secondary.includes(m) ? i.sets * 0.5 : 0), 0);
+  const sess = (m: Muscle) => itemSets(items, m);
   const inSession = new Set(items.flatMap((i) => EX[i.id]?.primary ?? []));
-  const want = FINISH.filter((m) => !tired.has(m) && !inSession.has(m) && goal - recent[m] - sess(m) >= 3)
-    .sort((a, b) => (goal - recent[b] - sess(b)) * (PICK_WEIGHT[b] ?? 0.3) - (goal - recent[a] - sess(a)) * (PICK_WEIGHT[a] ?? 0.3));
+  const want = FINISH.filter((m) => W(m) > 0 && !tired.has(m) && !inSession.has(m) && goal(m) - recent[m] - sess(m) >= 3)
+    .sort((a, b) => (goal(b) - recent[b] - sess(b)) * W(b) - (goal(a) - recent[a] - sess(a)) * W(a));
   const added: string[] = [];
   for (const m of want) {
     if (added.length >= 2) break;
     const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
     if (!n || n.primary.some((x) => inSession.has(x))) continue;
     const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
-    const it = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: Math.min(3, Math.floor(goal - recent[m] - sess(m))) }, lastDone(ctx.logs, n.id), o);
-    it.note = [`Avslutning: ${MUSCLE_NAME[m].toLowerCase()} har ${fmtKg(recent[m] + sess(m))} av ${goal} set senaste veckan.`, it.note].filter(Boolean).join(' ');
+    const it = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: Math.min(3, Math.floor(goal(m) - recent[m] - sess(m))) }, lastDone(ctx.logs, n.id), o);
+    it.note = [`Avslutning: ${MUSCLE_NAME[m].toLowerCase()} har ${fmtKg(recent[m] + sess(m))} av ${fmtKg(goal(m))} set de senaste sju dagarna.`, it.note].filter(Boolean).join(' ');
     items.push(it);
     while (!fits() && it.sets > 2) it.sets--;
     if (!fits()) { items.pop(); break; }

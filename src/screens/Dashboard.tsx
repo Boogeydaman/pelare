@@ -5,9 +5,8 @@ import { useCtx } from '../core/ctx';
 import { saveTest, uid } from '../core/db';
 import { fmtDate, isSameDay, weekStart } from '../core/format';
 import type { SessionLog, TestResult } from '../core/types';
-import { gymDaysOf } from '../modules/common';
 import { EX, MUSCLES, MUSCLE_NAME, type Muscle } from '../modules/gym/exercises';
-import { deloadWeek, weekVolume, weeklyTarget } from '../modules/gym/planner';
+import { coefOf, deloadWeek, muscleTargets, weekVolume } from '../modules/gym/planner';
 import type { ModuleCtx } from '../modules/types';
 import { NumberInput, parseNum } from '../shared/ui/fields';
 import { Kicker, Primary, Segmented, Sheet, color } from '../shared/ui/kit';
@@ -18,19 +17,24 @@ export const WEIGHT = 'bodyweight';
 // ---------------------------------------------------------------- Data (tested)
 
 /** Each muscle this week: sets done against the weekly target, and exercises – recommended and done. */
+/** Each muscle with a target (krav 4): fractional sets the last 7 days against its own target, and exercises done. */
 export function muscleWeek(ctx: ModuleCtx) {
-  const full = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
-  const target = deloadWeek(ctx).on ? Math.max(2, Math.round(full / 2)) : full; // deload week: half
+  const T = muscleTargets(ctx);
+  const deload = deloadWeek(ctx).on;
   const done = weekVolume(ctx);
-  const from = weekStart(ctx.now).getTime();
+  const from = ctx.now.getTime() - 7 * DAY;
   const exDone: Record<string, Set<string>> = {};
   for (const l of ctx.logs) {
-    if (new Date(l.startedAt).getTime() < from || l.data?.kind !== 'strength') continue;
-    for (const e of l.data.exercises) for (const m of EX[e.id]?.primary ?? []) (exDone[m] ??= new Set()).add(e.id);
+    const t = new Date(l.startedAt).getTime();
+    if (t < from || t > ctx.now.getTime() || l.data?.kind !== 'strength') continue;
+    for (const e of l.data.exercises) for (const [m, c] of Object.entries(EX[e.id] ? coefOf(EX[e.id]) : {})) if (c >= 1) (exDone[m] ??= new Set()).add(e.id);
   }
-  // 1–3 exercises per muscle and session, about 3–4 sets each: the week's target in exercises.
-  const exTarget = Math.max(1, Math.round(target / 3.5));
-  return MUSCLES.map((m) => ({ muscle: m, sets: Math.round(done[m] * 10) / 10, target, exercises: exDone[m]?.size ?? 0, exTarget }));
+  return MUSCLES.filter((m) => T.per[m]).map((m) => {
+    const full = T.per[m]!.goal;
+    const target = deload ? Math.max(1, Math.round(full / 2)) : full; // deload week: half
+    // 1–3 exercises per muscle and session, about 3–4 sets each: the target in exercises.
+    return { muscle: m, sets: Math.round(done[m] * 10) / 10, target, min: T.per[m]!.min, exercises: exDone[m]?.size ?? 0, exTarget: Math.max(1, Math.round(target / 3.5)) };
+  });
 }
 
 /** Statistics for a period: sessions, weigh-ins, muscles trained, exercises done and days trained. */
@@ -105,11 +109,11 @@ function MuscleRings({ ctx }: { ctx: ModuleCtx }) {
   return (
     <section className="mt-8">
       <div className="flex items-baseline justify-between">
-        <Kicker>Veckans muskler</Kicker>
-        <span className="num text-[13px] text-ink2">{Math.round(total)} av {goal} set</span>
+        <Kicker>Muskler, senaste sju dagarna</Kicker>
+        <span className="num text-[13px] text-ink2">{Math.round(total)} av {Math.round(goal)} set</span>
       </div>
       <p className="mt-2 text-[14px] leading-snug text-ink2">
-        {deloadWeek(ctx).on ? 'Deloadvecka – halva målet. ' : ''}Mål: {rows[0].target} set per muskel i veckan, ungefär {rows[0].exTarget} övningar. {left.length ? `Mest kvar: ${left.slice(0, 3).map((r) => MUSCLE_NAME[r.muscle].toLowerCase()).join(', ')}.` : 'Alla muskler har nått veckans mål.'}
+        {deloadWeek(ctx).on ? 'Deloadvecka – halva målet. ' : ''}Varje muskel har sitt eget mål, räknat i hårda set de senaste sju dagarna. {muscleTargets(ctx).note ? `${muscleTargets(ctx).note} ` : ''}{left.length ? `Mest kvar: ${left.slice(0, 3).map((r) => MUSCLE_NAME[r.muscle].toLowerCase()).join(', ')}.` : 'Alla muskler har nått sina mål.'}
       </p>
       <ul className="mt-4 grid grid-cols-3 gap-x-2 gap-y-4">
         {rows.map((r) => {
@@ -120,7 +124,7 @@ function MuscleRings({ ctx }: { ctx: ModuleCtx }) {
                 <Ring pct={r.sets / r.target} size={68} stroke={6} c={met ? color('mobility') : color('gym')} />
                 <div className="num absolute inset-0 flex flex-col items-center justify-center leading-none">
                   <span className="text-[16px] font-semibold">{String(r.sets).replace('.', ',')}</span>
-                  <span className="text-[10px] text-ink2">/{r.target}</span>
+                  <span className="text-[10px] text-ink2">/{String(r.target).replace('.', ',')}</span>
                 </div>
               </div>
               <span className="mt-1.5 text-[13px] font-medium leading-tight">{MUSCLE_NAME[r.muscle]}</span>

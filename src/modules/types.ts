@@ -73,6 +73,8 @@ export interface TrainingModule {
   library: { title: string; groups: string[]; items: LibraryItem[] };
   describe(log: SessionLog): string;
   load(log: SessionLog): Load;
+  /** Gym (krav 6): fatigue per body part, 0–1, from the module's own model. Others use load() with a decay. */
+  fatigue?(logs: SessionLog[], at: Date): { legs: number; upper: number };
 
   // UI pieces rendered inside shared frames
   Player: FC<PlayerProps>;

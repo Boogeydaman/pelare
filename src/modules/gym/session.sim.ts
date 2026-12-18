@@ -5,15 +5,15 @@
 import type { Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
 import { MUSCLES, type Muscle } from './exercises';
-import { build, nextTemplate, programOf, volume, weeklyTarget } from './planner';
+import { build, muscleTargets, nextTemplate, programOf, volume } from './planner';
 
 export interface SessionSim {
   sessions: number;
   exercises: number; // different exercises over the measured weeks
   once: number; // of them done only once
   perWeek: Record<Muscle, number>; // average weekly sets (primary 1, secondary 0.5)
-  under: Muscle[]; // muscles under the weekly target on average (abs not counted)
-  target: number;
+  under: Muscle[]; // muscles under their minimum on average (krav 4)
+  target: Partial<Record<Muscle, { min: number; goal: number }>>;
   setsPerSession: number;
   maxMinutes: number; // the longest planned session
 }
@@ -42,11 +42,11 @@ export function simulateSessions(programId: string, days: number[], weeks: numbe
   const n = weeks - measureFrom;
   const total = volume(measured, new Date(0));
   const perWeek = Object.fromEntries(MUSCLES.map((m) => [m, Math.round((total[m] / n) * 10) / 10])) as Record<Muscle, number>;
-  const target = weeklyTarget('muscle', days.length);
+  const target = muscleTargets({ profile, checkin: { date: '2026-01-05', feeling: 'okej', minutes, place: 'gym' } }).per;
   return {
     maxMinutes, sessions: measured.length, exercises: count.size, once: [...count.values()].filter((c) => c === 1).length, perWeek, target,
-    under: MUSCLES.filter((m) => m !== 'abs' && m !== 'forearms' && m !== 'traps' && perWeek[m] < target),
+    under: MUSCLES.filter((m) => target[m] && perWeek[m] < target[m]!.min),
     setsPerSession: Math.round(measured.reduce((a, l) => a + (l.data?.kind === 'strength' ? l.data.exercises.reduce((b, e) => b + e.sets.length, 0) : 0), 0) / Math.max(1, measured.length) * 10) / 10,
   };
 }
-export const fmtSim = (s: SessionSim) => `${s.sessions} pass, ${s.setsPerSession} set/pass, ${s.exercises} övningar (${s.once} bara en gång); under ${s.target}: ${s.under.join(', ')}\n  ${Object.entries(s.perWeek).filter(([m]) => !['abs', 'forearms', 'traps'].includes(m)).map(([m, v]) => `${m} ${v}`).join(' · ')}`;
+export const fmtSim = (s: SessionSim) => `${s.sessions} pass, ${s.setsPerSession} set/pass, ${s.exercises} övningar (${s.once} bara en gång); under minimum: ${s.under.join(', ')}\n  ${Object.entries(s.perWeek).filter(([m]) => !['abs', 'forearms', 'traps'].includes(m)).map(([m, v]) => `${m} ${v}`).join(' · ')}`;

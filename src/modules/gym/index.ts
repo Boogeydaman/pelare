@@ -7,7 +7,7 @@ import { fmt1, gymDaysOf, isMinWeek, logsOf, thisWeek, weeklySeries } from '../c
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { EX, EXERCISES, GROUPS, MUSCLES, MUSCLE_NAME, type Exercise, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID } from './programs';
-import { build, gymRestUntil, history, muscleList, nextTemplate, programOf, weekVolume, weeklyTarget } from './planner';
+import { bodyPartFatigue, build, gymRestUntil, history, muscleList, muscleTargets, nextTemplate, programOf, weekVolume } from './planner';
 import { HOWTO } from './howto';
 import { GymDiary, GymProgramExtra, GymSplitNotice } from './diary';
 import { coreSession, nextAbWorkout } from './core';
@@ -129,14 +129,15 @@ export const gym: TrainingModule = {
       id, label: `${EX[id].name}, beräknat max`, value: fmt1(s[s.length - 1]), unit: 'kg', series: s,
       change: s.length > 1 && Math.abs(s[s.length - 1] - s[0]) >= 0.5 ? `${s[s.length - 1] >= s[0] ? '+' : ''}${fmt1(s[s.length - 1] - s[0])} kg sedan start` : undefined,
     }));
-    const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+    const T = muscleTargets(ctx);
     const v = weekVolume(ctx);
-    const atGoal = MUSCLES.filter((m) => v[m] >= goal).length;
+    const withT = MUSCLES.filter((m) => T.per[m]);
+    const atGoal = withT.filter((m) => v[m] >= T.per[m]!.min).length;
     const sets = weeklySeries(logs, ctx.now, 6, (l) => (l.data?.kind === 'strength' ? l.data.exercises.reduce((a, e) => a + e.sets.length, 0) : 0));
     return [
       ...lifts,
-      { id: 'volume', label: 'Muskler i veckomålet', value: `${atGoal}`, unit: `av ${MUSCLES.length}`,
-        bars: MUSCLES.map((m) => ({ label: MUSCLE_NAME[m], value: Math.round(v[m] * 2) / 2, target: goal })) },
+      { id: 'volume', label: 'Muskler i målet, senaste 7 dagarna', value: `${atGoal}`, unit: `av ${withT.length}`,
+        bars: withT.map((m) => ({ label: MUSCLE_NAME[m], value: Math.round(v[m] * 2) / 2, target: T.per[m]!.goal })) },
       { id: 'sets', label: 'Set per vecka', value: String(sets[sets.length - 1]), series: sets },
     ];
   },
@@ -144,6 +145,7 @@ export const gym: TrainingModule = {
   // A getter: your own exercises are added to EXERCISES at runtime.
   get library() { return { title: 'Övningar', groups: GROUPS, items: EXERCISES.map(libraryItem) }; },
   describe: (l) => (l.data?.kind === 'strength' ? `${l.data.exercises.length} övningar · ${l.data.exercises.reduce((a, e) => a + e.sets.length, 0)} set` : `${l.minutes} min`),
+  fatigue: bodyPartFatigue,
   load(l) {
     if (l.type.startsWith('core')) return { upper: 0.1 }; // short core session: not a hard day
     if (/^hip[1-3]_/.test(l.type)) return { legs: 0.3 }; // early hip rehab: gentle, not a hard day

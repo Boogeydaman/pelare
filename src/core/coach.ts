@@ -34,22 +34,28 @@ export interface TodayView {
 
 // ---------------------------------------------------------------- Recovery (shared across modules)
 
-/** Hours for fatigue to fall to ~37 %. Legs recover slower than the upper body (fatigue.model, H). */
+/** Hours for fatigue to fall to ~37 % for modules without their own model (running, mobility). */
 const TAU = { legs: 48, upper: 36 };
 
 export interface Body { legs: number; upper: number }
 
-/** Accumulated fatigue per body region from every module's load, decaying over time. */
+/**
+ * Fatigue per body part, 0–1. Gym has one model (krav 6: per muscle, the part's most tired big muscle / 6);
+ * modules without their own model add their load with an exponential decay. Same answer whatever the weekday.
+ */
 export function bodyFatigue(ctx: ModuleCtx, modules: TrainingModule[]): Body {
+  const own = modules.filter((m) => m.fatigue);
   const f: Body = { legs: 0, upper: 0 };
+  for (const m of own) { const b = m.fatigue!(ctx.logs, ctx.now); f.legs += b.legs; f.upper += b.upper; }
   for (const l of ctx.logs) {
+    if (own.some((m) => m.id === l.module)) continue;
     const dt = (ctx.now.getTime() - new Date(l.startedAt).getTime()) / HOUR;
     if (dt < 0 || dt > 120) continue;
     const load = modules.find((m) => m.id === l.module)?.load(l) ?? {};
-    f.legs += (load.legs ?? 0) * Math.exp(-dt / TAU.legs);
-    f.upper += (load.upper ?? 0) * Math.exp(-dt / TAU.upper);
+    f.legs += (load.legs ?? 0) * Math.exp(-dt / TAU.legs) / 1.2;
+    f.upper += (load.upper ?? 0) * Math.exp(-dt / TAU.upper) / 1.2;
   }
-  return f;
+  return { legs: Math.min(1, f.legs), upper: Math.min(1, f.upper) };
 }
 
 /** What a planned session would put on the body – asks the module, using a log built from the plan. */
@@ -186,7 +192,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
       if (m.id === 'run' && s.type !== 'walk' && ranTwoDays) blocked = 'löpning tre dagar i rad';
       else if (m.id === 'run' && s.type !== 'walk' && ranYesterday && (hard || left < daysLeft)) blocked = 'löpning dag efter dag';
 
-      const fatigue = (load.legs ?? 0) * Math.min(1, body.legs / 1.2) + (load.upper ?? 0) * Math.min(1, body.upper / 1.2);
+      const fatigue = (load.legs ?? 0) * body.legs + (load.upper ?? 0) * body.upper;
       const fit = s.minutes <= checkin.minutes ? 0.1 : -0.4;
       // After a break, urgency is ignored: missed sessions are never crammed in.
       let score = 0.55 * need + (comeback ? 0 : 0.45 * urgency) + fit - 0.35 * fatigue - (s.penalty ?? 0) - i * 0.12;

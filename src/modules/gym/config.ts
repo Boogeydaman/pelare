@@ -23,6 +23,13 @@ export type Priority = keyof typeof PRIORITY_SCALE;
 /** Krav 4: at most 10 fractional sets per muscle and session (Remmert 2025: ~11 sets), 20 a week. */
 export const SESSION_CAP = 10;
 export const WEEK_CAP = 20;
+/**
+ * Krav 4: the time budget. A set in a superset session takes about 150 s all in (work, rest, change-over –
+ * the standard A/B/C: 60 sets in about 150 min), and the core list's 60 sets a week reach the targets.
+ * Fewer sets than that scale the targets down.
+ */
+export const SEC_PER_SET = 150;
+export const REFERENCE_SETS = 60;
 
 /**
  * Krav 4: coefficient per exercise and muscle, 0–1. The library's primary = 1 and secondary = 0.5 is the

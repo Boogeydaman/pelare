@@ -3,7 +3,7 @@
 import type { Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
 import { EX, type Muscle } from './exercises';
-import { notRecovered, rollingNext, volume, weeklyTarget } from './planner';
+import { muscleTargets, notRecovered, rollingNext, volume } from './planner';
 import { PROGRAM_BY_ID, type SessionTemplate } from './programs';
 
 export const FAMILIES: Record<'press' | 'drag' | 'ben', Muscle[]> = {
@@ -44,7 +44,8 @@ export function simulate(days: number, weeks: number, pattern: number[] | 'rando
   const violations: Violation[] = [];
   const perWeek: SimResult['perWeek'] = [];
   const monday = new Date('2026-01-05T00:00:00').getTime();
-  const target = weeklyTarget(goal, days);
+  const T = muscleTargets({ profile, checkin: { date: '2026-01-05', feeling: 'okej', minutes: 60, place: 'gym' } });
+  const min = (m: Muscle) => T.per[m]?.min ?? 0;
   for (let w = 0; w < weeks; w++) {
     const pick = pattern === 'random'
       ? [...Array(7).keys()].sort(() => r() - 0.5).slice(0, days).sort((a, b) => a - b)
@@ -80,9 +81,10 @@ export function simulate(days: number, weeks: number, pattern: number[] | 'rando
     // Rule 4: big muscles not far below or above the weekly target.
     const thisWeek = volume(logs.filter((l) => new Date(l.startedAt).getTime() >= monday + w * 7 * DAY), new Date(monday + w * 7 * DAY));
     // Back = lats + upper back together (rows count as upper back, pulldowns as lats – both train the back).
+    // Krav 4: each muscle's own minimum (scaled by goal and the time the sessions give).
     const groups: [string, number, number][] = [
-      ['bröst', thisWeek.chest, target], ['rygg', thisWeek.lats + thisWeek.upper_back, target * 2],
-      ['framsida lår', thisWeek.quads, target], ['baksida lår', thisWeek.hamstrings, target], ['säte', thisWeek.glutes, target * 1.5], // almost every leg exercise counts the glutes as a main muscle
+      ['bröst', thisWeek.chest, min('chest')], ['rygg', thisWeek.lats + thisWeek.upper_back, min('lats') + min('upper_back')],
+      ['framsida lår', thisWeek.quads, min('quads')], ['baksida lår', thisWeek.hamstrings, min('hamstrings')], ['säte', thisWeek.glutes, 0], // glutes have no target of their own
     ];
     for (const [name, v, t] of groups) {
       if (v < t * 0.5) violations.push({ kind: 'för lite volym', detail: `v${w + 1} (${days} pass): ${name} ${v} av ${t} set` });
