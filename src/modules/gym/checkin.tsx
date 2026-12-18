@@ -70,7 +70,7 @@ export function DeloadCard() {
     return (
       <section className={card} style={{ background: color('gym', 0.08) }}>
         <div className="text-[13px] font-medium" style={{ color: color('gym') }}>Deloadvecka</div>
-        <p className="mt-1 text-[15px] leading-snug">Halva seten, samma vikt och reps i botten av intervallet hela veckan. Tröttheten släpper – nästa vecka är du starkare.</p>
+        <p className="mt-1 text-[15px] leading-snug">Sju dagar med halva seten, samma vikt och reps i botten av intervallet. Tröttheten släpper – efteråt är du starkare.</p>
       </section>
     );
   }

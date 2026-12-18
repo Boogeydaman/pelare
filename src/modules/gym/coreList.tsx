@@ -8,7 +8,7 @@ import type { GymBlock } from '../../core/types';
 import { Sheet, color } from '../../shared/ui/kit';
 import { CORE_DAYS, BLOCK_WEEKS, type CoreDay } from './config';
 import { EX, MUSCLE_NAME, type Exercise } from './exercises';
-import { abcMode, blockOver, blockWeek, coreBlock, equipmentAt, plateauTip, history, similar, suggestOrder, suggestable } from './planner';
+import { abcMode, blockOver, blockWeek, coreBlock, equipmentAt, plateauAt, history, similar, suggestOrder, suggestable } from './planner';
 
 export function CoreList() {
   const ctx = useCtx();
@@ -31,7 +31,7 @@ export function CoreList() {
   const over = blockOver(p, ctx.now);
   // At a block change: 1–3 isolation exercises to swap – those that stood still first, then the most done.
   const suggest = over ? [...ids].filter((id) => EX[id] && !EX[id].compound)
-    .map((id) => ({ id, flat: !!plateauTip(history(ctx.logs, id), EX[id]), n: history(ctx.logs, id).length, to: alternatives(id)[0] }))
+    .map((id) => ({ id, flat: EX[id].step > 0 && plateauAt(history(ctx.logs, id)), n: history(ctx.logs, id).length, to: alternatives(id)[0] }))
     .filter((x) => x.to).sort((a, b) => Number(b.flat) - Number(a.flat) || b.n - a.n).slice(0, 3) : [];
   return (
     <section className="mt-6 rounded-[24px] px-5 py-4" style={{ background: color('gym', 0.08) }}>

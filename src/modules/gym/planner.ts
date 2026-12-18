@@ -4,7 +4,7 @@ import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import type { ExerciseResult, GymBlock, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
 import { type CoreDay, type Priority, BLOCK_WEEKS, CORE_DAYS, STANDARD_CORE, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
-import { gymDaysOf, isMinWeek, pausedWeeks, weekKey } from '../common';
+import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
 import { hipTemplate } from './hip';
 import { EX, MUSCLES, MUSCLE_NAME, loadUnit, type Exercise, type Muscle, type Need } from './exercises';
@@ -168,10 +168,13 @@ export const e1rm = (kg: number, reps: number) => (reps <= 1 ? kg : kg * (1 + re
 
 /** Reps in reserve on the last set: the answer, else from how it felt (easy 4, moderate 2, hard 0). */
 export const rirOf = (r: ExerciseResult): number => r.rir ?? (r.feel ? RIR_OF_FEEL[r.feel] : 2);
-/** Estimated 1RM from one session of one exercise, counting the reps that were left in reserve. */
-export function estMax(r: ExerciseResult): number {
+/**
+ * Estimated 1RM from one session of one exercise, counting the reps that were left in reserve. Capped at 15
+ * reps for weights (the formula overshoots beyond); `cap` 30 to compare sessions of a high-rep exercise.
+ */
+export function estMax(r: ExerciseResult, cap = 15): number {
   const rir = Math.min(4, rirOf(r));
-  return Math.max(0, ...r.sets.filter((s) => s.kg > 0).map((s) => e1rm(s.kg, Math.min(15, s.reps + rir))));
+  return Math.max(0, ...r.sets.filter((s) => s.kg > 0).map((s) => e1rm(s.kg, Math.min(cap, s.reps + rir))));
 }
 /** The weight you can lift `reps` times with `rir` left in reserve (inverse Epley), not rounded. */
 export const kgFor = (max: number, reps: number, rir: number) => max / (1 + (reps + rir) / 30);
@@ -212,20 +215,36 @@ export function adjustKg(kg: number, repsDone: number, left: number, targetReps:
   return Math.abs(w - kg) >= step && Math.abs(w - kg) / kg >= 0.04 ? w : null;
 }
 
-/** Krav 7: a plateau – the estimated max has not risen more than 1 % three sessions in a row. */
+/**
+ * Krav 7: a plateau – the estimated max has not risen more than 1 % three sessions in a row. Counted on every
+ * rep (no 15-rep cap): 16, 17, 18 reps on the same weight is progress, not a plateau.
+ */
 export function plateauAt(hist: Done[]): boolean {
   if (hist.length < 4) return false;
-  const e = hist.slice(0, 4).map((h) => estMax(h.result));
-  return e[0] > 0 && e[0] <= e[1] * 1.01 && e[1] <= e[2] * 1.01 && e[2] <= e[3] * 1.01;
+  // A session rose when its estimated max is more than 1 % higher – or, as in krav 1, it did more reps on the
+  // same weight (the reps-left answer is coarse: 16 reps with 2 left and 17 with 1 left look alike).
+  const rose = (a: ExerciseResult, b: ExerciseResult) => {
+    if (estMax(a, 30) > estMax(b, 30) * 1.01) return true;
+    const n = Math.min(a.sets.length, b.sets.length);
+    return topKg(a) === topKg(b) && repsOver(a, n) > repsOver(b, n);
+  };
+  const r = hist.slice(0, 4).map((h) => h.result);
+  return estMax(r[0], 30) > 0 && !rose(r[0], r[1]) && !rose(r[1], r[2]) && !rose(r[2], r[3]);
 }
 
 /**
  * Plateau tip, at most once per exercise and block: tips follow common practice for breaking plateaus –
  * a short deload, a rep-range change or a similar exercise for a while (H).
  */
-export function plateauTip(hist: Done[], ex: Exercise, blockStart = 0): string | undefined {
+export function plateauTip(hist: Done[], ex: Exercise, blockStart = 0, done: Done[] = hist): string | undefined {
   if (ex.step === 0 || !plateauAt(hist)) return undefined;
-  for (let k = 1; k + 4 <= hist.length && new Date(hist[k].date).getTime() >= blockStart; k++) if (plateauAt(hist.slice(k))) return undefined;
+  // Shown already this block: a session done since the block started (not a deload – no tips then) was
+  // planned from a history that was a plateau too.
+  for (const s of done) {
+    const t = new Date(s.date).getTime();
+    if (t < blockStart) break;
+    if (!s.result.deload && plateauAt(hist.filter((h) => new Date(h.date).getTime() < t))) return undefined;
+  }
   const kg = Math.max(...hist[0].result.sets.map((s) => s.kg));
   const alt = ex.alt?.[0] && EX[ex.alt[0]] ? EX[ex.alt[0]].name.toLowerCase() : null;
   return `Platå: beräknat max har stått still tre pass i rad. Prova ett av: sänk till ${fmtKg(round(kg * 0.9, ex.step))} kg och bygg upp igen i två veckor, byt till 3–5 reps tyngre ett tag${alt ? `, eller kör ${alt} i några veckor` : ''}. Sov och ät tillräckligt – det är ofta där det sitter.`;
@@ -281,6 +300,7 @@ export function target(base: Exercise, logs: SessionLog[], range?: [number, numb
   }
 
   const hist = progressHistory(logs, ex, o);
+  const done = all.filter((h) => (h.result.track ?? '') === (o.track ?? ''));
   const last0 = hist[0]?.result;
   // A new rep range or load target: your own change, the move to the exercise's own range, another track,
   // another place's machine. Start from this exercise's estimated max instead of just adding a step – a
@@ -297,17 +317,17 @@ export function target(base: Exercise, logs: SessionLog[], range?: [number, numb
         const baseKg = load.pct.base === 'tm' ? max * 0.9 : max;
         const w = Math.max(step, floorTo(baseKg * load.pct.of, step));
         const of = `${Math.round(load.pct.of * 100)} % av ${load.pct.base === 'tm' ? `träningsmax (90 % av beräknat max, ${kgTxt(baseKg)} kg)` : `beräknat max (${kgTxt(max)} kg)`}`;
-        return { ex, kg: w, reps: lo, load: of, note: `${what}: ${of}, från ${kgTxt(topKg(from))} kg × ${from.sets.map((s) => s.reps).join(', ')} förra gången.`, plateau: plateauTip(src, ex, o.blockStart) };
+        return { ex, kg: w, reps: lo, load: of, note: `${what}: ${of}, från ${kgTxt(topKg(from))} kg × ${from.sets.map((s) => s.reps).join(', ')} förra gången.`, plateau: plateauTip(src, ex, o.blockStart, done) };
       }
       const rir = load?.rir ?? 2;
       const w = Math.max(step, floorTo(kgFor(max, lo, rir), step));
       const txt = `cirka ${rir}–${rir + 1} reps kvar vid ${lo} reps, från beräknat max ${kgTxt(max)} kg`;
-      return { ex, kg: w, reps: lo, load: txt, note: `${what}: ${txt}.`, plateau: plateauTip(src, ex, o.blockStart) };
+      return { ex, kg: w, reps: lo, load: txt, note: `${what}: ${txt}.`, plateau: plateauTip(src, ex, o.blockStart, done) };
     }
   }
   const h = hist.length ? hist : all;
   const last = h[0].result;
-  const plateau = plateauTip(h, ex, o.blockStart);
+  const plateau = plateauTip(h, ex, o.blockStart, done);
   const kg = topKg(last);
   const rehab = ex.group === 'Höftrehab';
   const allTop = last.sets.every((s) => s.reps >= hi) && (!rehab || last.feel !== 3);
@@ -536,8 +556,11 @@ export function deloadWeek(ctx: ModuleCtx): { week: number; on: boolean } {
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? ctx.now);
   // Minimum weeks pause the programme: they are not counted, and a minimum week is never a deload.
   const week = Math.max(1, Math.floor((weekStart(ctx.now).getTime() - weekStart(started).getTime()) / (7 * 864e5)) + 1 - pausedWeeks(ctx.profile, started, ctx.now));
-  // Krav 7b: a deload week only when you took the suggestion (signals, or twelve weeks as a reserve).
-  return { week, on: id !== 'hip_rehab' && ctx.profile.deload?.week === weekKey(ctx.now) && !isMinWeek(ctx.profile, ctx.now) };
+  // Krav 7b: a deload only when you took the suggestion (signals, or twelve weeks as a reserve) – the seven
+  // days from then, whatever the weekday.
+  const last = ctx.profile.deload?.last ? new Date(ctx.profile.deload.last).getTime() : NaN;
+  const dt = ctx.now.getTime() - last;
+  return { week, on: id !== 'hip_rehab' && dt >= -3600e3 && dt < 7 * 864e5 && !isMinWeek(ctx.profile, ctx.now) };
 }
 
 export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: number; reasons?: string[]; pairs?: [number, number][] } = {}): PlannedSession {
@@ -638,7 +661,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   // Deload week: half the sets (at least one), the same weight, the bottom of the rep range.
   const deload = deloadWeek(ctx).on && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core');
-  if (deload) for (const it of items) { it.sets = Math.max(1, Math.ceil(it.sets / 2)); it.target = it.reps[0]; it.targets = Array(it.sets).fill(it.reps[0]); it.deload = true; it.warmup = it.warmup?.slice(-1); }
+  if (deload) for (const it of items) { it.sets = Math.max(1, Math.ceil(it.sets / 2)); it.target = it.reps[0]; it.targets = Array(it.sets).fill(it.reps[0]); it.deload = true; it.warmup = it.warmup?.slice(-1); it.plateau = undefined; }
 
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
@@ -764,10 +787,10 @@ export function lastText(d?: Done): string | undefined {
 /** The last session of an exercise on a track (heavy days have their own). */
 export const lastDone = (logs: SessionLog[], id: string, track?: 'tung') => history(logs, id).find((h) => (h.result.track ?? '') === (track ?? ''));
 
-/** The start of the current block: the A/B/C block, the last deload or the programme start, whichever is latest. */
+/** The start of the current block: the A/B/C block or the programme start, whichever is latest. */
 export function gymBlockStart(ctx: ModuleCtx): number {
   const t = (s?: string) => (s ? new Date(s).getTime() : 0);
-  return Math.max(t(ctx.profile.enrollments.gym?.startedAt), t(ctx.profile.gymBlock?.startedAt), t(ctx.profile.deload?.last));
+  return Math.max(t(ctx.profile.enrollments.gym?.startedAt), t(ctx.profile.gymBlock?.startedAt));
 }
 
 function toItem(t: Target, slot: Slot, last?: Done, o: TargetOpts = {}): StrengthItem {

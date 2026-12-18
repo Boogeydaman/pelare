@@ -79,8 +79,6 @@ export function deloadSignal(ctx: ModuleCtx): DeloadSignal | null {
   const id = programOf(p).id;
   if (id === 'hip_rehab' || !p.enrollments.gym) return null;
   const d = p.deload ?? {};
-  const wk = weekKey(ctx.now);
-  if (d.week === wk) return null;
   if (d.declined && ctx.now.getTime() - new Date(d.declined).getTime() < DELOAD.declineDays * DAY) return null;
   if (d.last && ctx.now.getTime() - new Date(d.last).getTime() < 21 * DAY) return null; // never two close together
   const lifts = keyLifts(ctx).filter((x) => history(ctx.logs, x).length >= 3);
@@ -97,5 +95,5 @@ export function deloadSignal(ctx: ModuleCtx): DeloadSignal | null {
   return null;
 }
 /** Take the deload this week, or decline it (asked again in a week at the earliest). */
-export const acceptDeload = (p: Profile, now: Date): Profile => ({ ...p, deload: { ...p.deload, week: weekKey(now), last: now.toISOString(), declined: undefined } });
+export const acceptDeload = (p: Profile, now: Date): Profile => ({ ...p, deload: { ...p.deload, last: now.toISOString(), declined: undefined } });
 export const declineDeload = (p: Profile, now: Date): Profile => ({ ...p, deload: { ...p.deload, declined: now.toISOString() } });
