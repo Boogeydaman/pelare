@@ -2,7 +2,8 @@ import { BUNDLE_VERSION, updateNow, updateStatus } from '../core/liveUpdate';
 import { NATIVE } from '../core/native';
 import { useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { exportAll, importAll, removeSampleData, resetAll, saveProfile } from '../core/db';
+import { db, exportAll, importAll, removeSampleData, resetAll, saveProfile } from '../core/db';
+import { buildAiExport, shareAiExport } from '../core/aiExport';
 import { useCtx } from '../core/ctx';
 import { useTheme } from '../core/theme';
 import type { Equip, Goals, Place } from '../core/types';
@@ -30,6 +31,10 @@ export function Settings() {
   const loc = useLocation();
   const [edit, setEdit] = useState<Edit>(loc.hash === '#dagar' ? 'weekdays' : null);
   const [msg, setMsg] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiWeeks, setAiWeeks] = useState('12');
+  const [aiMsg, setAiMsg] = useState('');
+  const aiText = async () => buildAiExport(ctx!, await db.checkins.toArray(), Number(aiWeeks));
   const [updating, setUpdating] = useState('');
   const [upMsg, setUpMsg] = useState('');
   const file = useRef<HTMLInputElement>(null);
@@ -96,6 +101,7 @@ export function Settings() {
         </Section>
 
         <Section title="Data">
+          <Row title="Exportera för AI-analys" sub="Alla pass, set, löptider och veckor – att ge till ChatGPT, Claude m.fl." onClick={() => { setAiMsg(''); setAiOpen(true); }} />
           <Row title="Exportera säkerhetskopia" right="JSON" onClick={exportAll} />
           <Row title="Importera säkerhetskopia" onClick={() => file.current?.click()} />
           {ctx.logs.some((l) => l.sample) && <Row title="Ta bort exempeldata" onClick={async () => { await removeSampleData(); setMsg('Exempeldatan är borttagen.'); }} />}
@@ -108,6 +114,22 @@ export function Settings() {
           {msg && <p className="pt-3 text-[15px]" role="status">{msg}</p>}
         </Section>
         <p className="mt-8 text-[13px] text-ink2">All data sparas bara i den här telefonen.</p>
+        <Sheet open={aiOpen} onClose={() => setAiOpen(false)} title="Exportera för AI-analys">
+          <div className="pb-4">
+            <p className="text-[15px] leading-snug">En textfil med all din träning: profil och program, vecka för vecka, set per muskel, varje gymset, varje löppass med kilometertider och intervaller, tester och dagsform – och frågor till AI:n om upplägg, tyngd och utveckling.</p>
+            <div className="mt-4">
+              <Segmented label="Period" value={aiWeeks} onChange={setAiWeeks}
+                options={[{ value: '4', label: '4 v' }, { value: '12', label: '12 v' }, { value: '26', label: '26 v' }, { value: '52', label: '1 år' }]} />
+            </div>
+            <p className="mt-3 text-[13px] leading-snug text-ink2">Bifoga filen eller klistra in texten i AI-appen. Inget skickas någonstans av Pelare – du väljer själv vart filen går.</p>
+            <div className="mt-4 flex flex-col gap-3">
+              <Primary onClick={async () => { try { await shareAiExport(await aiText(), NATIVE); } catch (e) { setAiMsg(`Gick inte att dela: ${String(e)}`); } }}>Dela som fil</Primary>
+              <button onClick={async () => { try { await navigator.clipboard.writeText(await aiText()); setAiMsg('Kopierat – klistra in i AI-appen.'); } catch { setAiMsg('Kunde inte kopiera. Använd Dela som fil i stället.'); } }}
+                className="min-h-[48px] rounded-full border border-rule text-[15px] font-medium">Kopiera texten</button>
+            </div>
+            {aiMsg && <p className="mt-3 text-[14px]" role="status">{aiMsg}</p>}
+          </div>
+        </Sheet>
       </Page>
 
       {(['gym', 'run'] as const).map((id) => (
