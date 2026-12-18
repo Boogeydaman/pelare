@@ -6,6 +6,7 @@ import type { ModuleCtx } from '../modules/types';
 import { MODULE_LIST } from '../modules/registry';
 import { EX, MUSCLE_NAME, MUSCLES, loadUnit, type Muscle } from '../modules/gym/exercises';
 import { muscleTargets, volume } from '../modules/gym/planner';
+import { weightMean, weightPerMonth } from '../modules/gym/body';
 import { gymDaysOf, isMinWeek, weekKey } from '../modules/common';
 import { km, runs } from '../modules/run/planner';
 import { fmtPaceS, fmtTime, paceZones } from '../modules/run/pace';
@@ -31,6 +32,17 @@ function setsText(r: ExerciseResult): string {
   if (r.unit === 'sek') return r.sets.map((s) => `${s.reps} s`).join(', ');
   return r.sets.map((s) => (s.kg ? `${num(s.kg)}×${s.reps}` : `kv×${s.reps}`)).join(', ');
 }
+/** Krav 7 and 5: reps left after the first and last set, and the time of each set (work, then rest before the next). */
+function effortText(r: ExerciseResult): string {
+  const left = [r.firstRir !== undefined ? `1:a ${r.firstRir}` : '', r.rir !== undefined ? `sista ${r.rir >= 4 ? '4+' : r.rir}` : ''].filter(Boolean).join(', ');
+  const times = r.sets.map((s, i) => {
+    if (s.t0 === undefined || s.t1 === undefined) return '';
+    const work = Math.round((s.t1 - s.t0) / 1000);
+    const next = r.sets[i + 1]?.t0;
+    return next !== undefined ? `${work} s, ${Math.round((next - s.t1) / 1000)} s till nästa` : `${work} s`;
+  }).filter(Boolean);
+  return [left || '–', times.length ? times.join(' · ') : ''].filter(Boolean).join(' · ');
+}
 
 export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number): string {
   const { profile, now } = ctx;
@@ -54,7 +66,7 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
   p('4. Går jag framåt – utvecklingen per övning (uppskattat 1RM) och i löptempo?');
   p('5. Vad bör jag ändra de kommande veckorna?');
   p();
-  p('Förklaringar: gymset skrivs vikt×reps i kg (kv = kroppsvikt). "Känsla" efter sista setet: lätt = 4+ reps kvar, lagom = 1–3 kvar, tungt = inga kvar. 1RM uppskattas med Epleys formel. Muskelset räknar huvudmuskler fullt och hjälpmuskler som ett halvt set. Löptider är hela passets tid inklusive uppvärmning.');
+  p('Förklaringar: gymset skrivs vikt×reps i kg (kv = kroppsvikt). "Känsla" efter sista setet: lätt = 4+ reps kvar, lagom = 1–3 kvar, tungt = inga kvar. 1RM uppskattas med Epleys formel. Muskelset räknar huvudmuskler fullt och hjälpmuskler som ett halvt set. Löptider är hela passets tid inklusive uppvärmning. Reps kvar: hur många reps som fanns kvar efter första och sista setet (0–4+). Tider per set: arbetstid och tiden till nästa set i samma övning (i ett superset ingår partnerns set). Deloadpass har halva seten och räknas inte i progressionen.');
   p();
 
   // ------------------------------------------------------------ Profile and programmes
@@ -68,6 +80,12 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
   const T = muscleTargets(ctx);
   p(`- Mål per muskel, hårda set på 7 dagar (minst–sikta på; sammansatta övningar räknas med koefficient): ${(Object.entries(T.per) as [Muscle, { min: number; goal: number }][]).map(([m, t]) => `${MUSCLE_NAME[m].toLowerCase()} ${t.min}–${t.goal}`).join(', ')}${T.note ? `. ${T.note}` : ''}`);
   if (profile.musclePriority && Object.keys(profile.musclePriority).length) p(`- Prioritet: ${Object.entries(profile.musclePriority).map(([m, v]) => `${MUSCLE_NAME[m as Muscle]?.toLowerCase() ?? m} ${v}`).join(', ')}`);
+  // Krav 9 and 7b: body weight, the weekly check-ins and the last deload.
+  const wm = weightMean(ctx.tests, ctx.now), wpm = weightPerMonth(ctx.tests, ctx.now);
+  if (wm !== null) p(`- Kroppsvikt, medel senaste 7 dagarna: ${num(Math.round(wm * 10) / 10)} kg${wpm !== null ? ` (${wpm >= 0 ? '+' : ''}${num(Math.round(wpm * 10) / 10)} % per månad)` : ''}`);
+  const wk = (ctx.weekly ?? []).filter((w) => !w.skipped).slice(0, 8);
+  if (wk.length) p(`- Veckoincheckningar (nyast först; dagar med minst 1,6 g protein per kilo, sömn): ${wk.map((w) => `${w.week}: ${w.protein ?? '–'} dagar, sömn ${w.sleep ?? '–'}`).join('; ')}`);
+  if (profile.deload?.last) p(`- Senaste deload: ${d10(profile.deload.last)}`);
   for (const m of MODULE_LIST) {
     try {
       const v = m.program(ctx);
@@ -142,12 +160,12 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
       const total = l.data.exercises.reduce((a, r) => a + r.sets.length, 0);
       p(`### ${d10(l.startedAt)} ${new Date(l.startedAt).toTimeString().slice(0, 5)} – ${l.title} (${l.minutes} min, ${total} set${l.feel ? `, känsla ${FEEL[l.feel]}` : ''})`);
       p();
-      p('| Övning | Set (vikt×reps) | Repintervall | Känsla sista setet | Muskler |');
-      p('|---|---|---|---|---|');
+      p('| Övning | Set (vikt×reps) | Repintervall | Känsla sista setet | Reps kvar och tider per set | Muskler |');
+      p('|---|---|---|---|---|---|');
       for (const r of l.data.exercises) {
         const ex = EX[r.id];
         const muscles = ex ? `${ex.primary.map((m) => MUSCLE_NAME[m]).join(', ')}${ex.secondary.length ? ` (+ ${ex.secondary.map((m) => MUSCLE_NAME[m].toLowerCase()).join(', ')})` : ''}` : '';
-        p(`| ${r.name}${ex ? ` [${loadUnit(ex).label}]` : ''} | ${setsText(r) || 'hoppades över'} | ${r.range ? `${r.range[0]}–${r.range[1]}${r.unit === 'sek' ? ' s' : ''}` : '–'} | ${r.feel ? FEEL[r.feel] : '–'}${r.rir !== undefined ? ` (${r.rir} kvar)` : ''} | ${muscles} |`);
+        p(`| ${r.name}${ex ? ` [${loadUnit(ex).label}]` : ''} | ${setsText(r) || 'hoppades över'} | ${r.range ? `${r.range[0]}–${r.range[1]}${r.unit === 'sek' ? ' s' : ''}` : '–'} | ${r.feel ? FEEL[r.feel] : '–'}${r.deload ? ' (deload)' : ''}${r.paired ? ' (superset)' : ''} | ${effortText(r)} | ${muscles} |`);
       }
       if (l.note) p(`\nAnteckning: ${l.note}`);
       p();
