@@ -2,7 +2,7 @@
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import type { ExerciseResult, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
-import { type Priority, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
+import { type Priority, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
 import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
@@ -453,13 +453,62 @@ export function nextTemplate(ctx: ModuleCtx, program: GymProgram): { tpl: Sessio
 
 const fmtKg = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
-export function estimateMinutes(items: StrengthItem[], pairs: [number, number][] = []): number {
-  const work = (i: StrengthItem) => (i.unit === 'sek' ? i.reps[0] : 40);
+// ---------------------------------------------------------------- Time (krav 5)
+
+/**
+ * How long things take for you, learned from the start and end of every set: working time per exercise and
+ * how your real rest compares with the planned one (the median of the last 10 sets once there are 5), the
+ * switch inside a superset, and the minutes around the sets (warm-up, setting up). Until then: 40 s a set
+ * (twice that one side at a time), the planned rest, 15 s to switch and 5 minutes.
+ */
+export interface TimeModel { work: (i: { id: string; unit?: string; reps: [number, number] }) => number; rest: (id: string, planned: number) => number; switchSec: number; overheadMin: number }
+const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : NaN; };
+export const DEFAULT_TIME: TimeModel = {
+  work: (i) => (i.unit === 'sek' ? i.reps[0] : WORK_SEC * (UNILATERAL.has(i.id) ? 2 : 1)),
+  rest: (_id, planned) => planned, switchSec: 15, overheadMin: TRANSITION_MIN,
+};
+export function timeModel(logs: SessionLog[]): TimeModel {
+  const work = new Map<string, number[]>(), ratio = new Map<string, number[]>(), switches: number[] = [], over: number[] = [];
+  for (const l of logs) {
+    if (l.module !== 'gym' || l.data?.kind !== 'strength') continue;
+    const sets = l.data.exercises.flatMap((e, ei) => e.sets.map((st, k) => ({ e, ei, k, st }))).filter((x) => x.st.t0 && x.st.t1).sort((a, b) => a.st.t0! - b.st.t0!);
+    if (sets.length < 2) continue;
+    for (const x of sets) { const w = (x.st.t1! - x.st.t0!) / 1000; if (w > 3 && w < 600) { const a = work.get(x.e.id) ?? []; if (a.length < 10) work.set(x.e.id, [...a, w]); } }
+    for (let i = 0; i + 1 < sets.length; i++) {
+      const a = sets[i], b = sets[i + 1];
+      const gap = (b.st.t0! - a.st.t1!) / 1000;
+      if (gap < 0 || gap > 900) continue;
+      if (a.ei !== b.ei && a.e.paired && b.e.paired && a.k === b.k) { if (switches.length < 10) switches.push(gap); continue; }
+      const plan = a.e.restPlan;
+      if (plan && plan > 0) { const r = ratio.get(a.e.id) ?? []; if (r.length < 10) ratio.set(a.e.id, [...r, gap / plan]); }
+    }
+    const span = (sets[sets.length - 1].st.t1! - sets[0].st.t0!) / 60000;
+    if (over.length < 10 && l.minutes > span) over.push(l.minutes - span);
+  }
+  const enough = <T,>(a: T[] | undefined) => !!a && a.length >= 5;
+  return {
+    work: (i) => (i.unit !== 'sek' && enough(work.get(i.id)) ? median(work.get(i.id)!) : DEFAULT_TIME.work(i)),
+    rest: (id, planned) => (enough(ratio.get(id)) ? planned * Math.min(2, Math.max(0.6, median(ratio.get(id)!))) : planned),
+    switchSec: switches.length >= 5 ? median(switches) : DEFAULT_TIME.switchSec,
+    overheadMin: over.length >= 5 ? Math.min(15, median(over)) : DEFAULT_TIME.overheadMin,
+  };
+}
+
+/**
+ * Minutes for a session: sets × (work + rest); a superset does both exercises, then the longer rest – and
+ * the sets one of them has left after the other is done, alone with its own rest.
+ */
+export function estimateMinutes(items: StrengthItem[], pairs: [number, number][] = [], tm: TimeModel = DEFAULT_TIME): number {
   const paired = new Set(pairs.flat());
-  const single = items.reduce((a, i, k) => a + (paired.has(k) ? 0 : i.sets * (work(i) + i.restSec)), 0);
-  // A superset: both exercises back to back (15 s to switch), then the longer of the two rests.
-  const ss = pairs.reduce((a, [x, y]) => a + Math.max(items[x].sets, items[y].sets) * (work(items[x]) + work(items[y]) + 15 + Math.max(items[x].restSec, items[y].restSec)), 0);
-  return Math.round(5 + (single + ss) / 60);
+  const solo = (i: StrengthItem, n: number) => n * (tm.work(i) + tm.rest(i.id, i.restSec));
+  const single = items.reduce((a, i, k) => a + (paired.has(k) ? 0 : solo(i, i.sets)), 0);
+  const ss = pairs.reduce((a, [x, y]) => {
+    const A = items[x], B = items[y];
+    const both = Math.min(A.sets, B.sets);
+    const rest = Math.max(tm.rest(A.id, A.restSec), tm.rest(B.id, B.restSec));
+    return a + both * (tm.work(A) + tm.work(B) + tm.switchSec + rest) + solo(A, A.sets - both) + solo(B, B.sets - both);
+  }, 0);
+  return Math.round(tm.overheadMin + (single + ss) / 60);
 }
 
 /**
@@ -490,7 +539,7 @@ export function deloadWeek(ctx: ModuleCtx): { week: number; on: boolean } {
   return { week, on: id !== 'hip_rehab' && week % DELOAD_EVERY === 0 && !isMinWeek(ctx.profile, ctx.now) };
 }
 
-export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: number; reasons?: string[] } = {}): PlannedSession {
+export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: number; reasons?: string[]; pairs?: [number, number][] } = {}): PlannedSession {
   const place = ctx.checkin.place;
   const eq = equipmentAt(ctx.profile, place);
   const swapped: string[] = [];
@@ -587,9 +636,14 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   // lift keeps its rest when the goal is strength), (3) opposite-muscle supersets – about the same result in
   // far less time [11]; only then (4) fewer sets on the last exercises and (5) fewer exercises.
   const limit = opts.minutes ?? ctx.checkin.minutes;
-  const special = tpl.type.startsWith('hip') || tpl.type.startsWith('core');
-  let pairs: [number, number][] = [];
-  const est = () => estimateMinutes(items, pairs);
+  const special = tpl.type.startsWith('hip') || tpl.type.startsWith('core') || items.some((i) => i.unit === 'sek' && i.restSec < 60);
+  // Krav 5: supersets from the start – opposite muscles back to back, the longer rest after the pair. The
+  // first heavy leg lift and timed exercises go alone (and the main lift when the goal is strength).
+  const firstHeavy = items.findIndex((i) => HEAVY_LOWER.has(i.id));
+  const pairable = (k: number) => k !== firstHeavy && items[k].unit !== 'sek' && !(k === 0 && ctx.profile.goals.gym === 'stronger');
+  let pairs: [number, number][] = special ? [] : opts.pairs ?? supersetPairs(items, items.map((_, k) => k).filter(pairable));
+  const tm = timeModel(ctx.logs.slice(0, 30));
+  const est = () => estimateMinutes(items, pairs, tm);
   const fitted: string[] = [];
   if (est() > limit) for (const it of items) if (it.restMin !== undefined) it.restSec = it.restMin;
   if (est() > limit && !special) {
@@ -603,11 +657,6 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
       });
     }
     fitted.push('Kortare vila än vanligt för att hinna alla set: cirka 2 min på stångövningar och tunga ben, 1,5 min på andra basövningar och 1 min på resten. Några färre reps per set kostar mindre än att stryka set.');
-  }
-  if (est() > limit && !special) {
-    const pos = items.map((_, k) => k).filter((k) => !HEAVY_LOWER.has(items[k].id) && items[k].unit !== 'sek' && !(k === 0 && ctx.profile.goals.gym === 'stronger'));
-    pairs = supersetPairs(items, pos);
-    if (pairs.length) fitted.push(`Superset för att hinna: ${pairs.map(([a, b]) => `${items[a].name} + ${items[b].name}`).join(', ')}. Olika muskler direkt efter varandra och vilan efter paret – ungefär samma resultat på kortare tid.`);
   }
   let guard = 0;
   while (est() > limit && guard++ < 40) {
@@ -670,6 +719,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och de senaste sju dagarnas set ligger efter målet.`] : []),
     ...moved,
     ...finish,
+    ...(pairs.length ? [`Superset: ${pairs.map(([a, b]) => `${items[a].name} + ${items[b].name}`.toLowerCase()).slice(0, 3).join(', ')}. Olika muskler direkt efter varandra och vilan efter paret – samma resultat på kortare tid.`] : []),
     ...(back.length ? [`För ländryggen: ${back.join(', ')} – högst ett tungt höftlyft med skivstång per pass och aldrig marklyft två pass i rad.`] : []),
     ...(own.length ? [`Dina övningar: ${own.slice(0, 2).join(', ')}. Samma övningar vecka efter vecka gör att du kan öka vikten.`] : []),
     ...(swapped.length ? [`Anpassat ${place === 'travel' ? 'utan utrustning' : place === 'home' ? 'för hemma' : 'för gymmet'}: ${swapped.slice(0, 3).join(', ').toLowerCase()} i stället för programmets övningar. Passet räknas i programmet som vanligt.`] : []),
@@ -1014,17 +1064,12 @@ export function supersetPairs(items: StrengthItem[], positions: number[]): [numb
 }
 
 /** Minutes for exercises done one by one vs. as these supersets (work ~40 s a set, rest after the pair). */
-export function supersetMinutes(items: StrengthItem[], positions: number[], pairs: [number, number][]): { before: number; after: number } {
-  const set = (i: StrengthItem) => (i.unit === 'sek' ? i.reps[0] : 40);
-  const single = (i: StrengthItem) => i.sets * (set(i) + i.restSec);
-  const before = positions.reduce((a, p) => a + single(items[p]), 0);
-  const paired = new Set(pairs.flat());
-  const after = pairs.reduce((a, [x, y]) => {
-    const A = items[x], B = items[y];
-    const rest = Math.max(A.restMin ?? A.restSec, B.restMin ?? B.restSec);
-    return a + Math.max(A.sets, B.sets) * (set(A) + set(B) + 15 + rest);
-  }, 0) + positions.filter((p) => !paired.has(p)).reduce((a, p) => a + single(items[p]), 0);
-  return { before: Math.round(before / 60), after: Math.round(after / 60) };
+export function supersetMinutes(items: StrengthItem[], positions: number[], pairs: [number, number][], tm: TimeModel = DEFAULT_TIME): { before: number; after: number } {
+  const sub = positions.map((p) => items[p]);
+  const at = new Map(positions.map((p, k) => [p, k]));
+  const before = estimateMinutes(sub, [], tm) - tm.overheadMin;
+  const after = estimateMinutes(sub, pairs.map(([a, b]) => [at.get(a)!, at.get(b)!] as [number, number]), tm) - tm.overheadMin;
+  return { before, after };
 }
 
 // ---------------------------------------------------------------- Is the next gym session ready?

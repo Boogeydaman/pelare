@@ -16,7 +16,7 @@ import { canDo } from './equipment';
 import { Form as CustomForm, registerCustom, type CustomExercise } from './custom';
 import { saveCustomExercises, useCustomExercises } from '../../core/db';
 import { TextInput } from '../../shared/ui/fields';
-import { adjustKg, canPair, equipmentAt, extraExercises, muscleWeek, resultOf, similar, supersetMinutes, supersetPairs, swapItem } from './planner';
+import { adjustKg, canPair, equipmentAt, extraExercises, muscleWeek, resultOf, similar, supersetMinutes, supersetPairs, swapItem, timeModel } from './planner';
 import type { PlayerProps } from '../types';
 
 interface Saved { ex: number; set: number; phase: 'work' | 'feel' | 'extra'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean; pairs?: [number, number][]; skipped?: number[] }
@@ -113,8 +113,8 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
   const partnerOf = (p: number) => { const pr = pairs.find((x) => x.includes(p)); return pr ? (pr[0] === p ? pr[1] : pr[0]) : -1; };
   const isOpen = (p: number, res: ExerciseResult[]) => !!items[p] && !skipped.includes(p) && (res[p]?.sets.length ?? 0) < items[p].sets;
-  // The lower end of each rest, or shorter when the session was fitted to the time.
-  const pairRest = (a: number, b: number) => Math.max(Math.min(items[a].restSec, items[a].restMin ?? items[a].restSec), Math.min(items[b].restSec, items[b].restMin ?? items[b].restSec));
+  // Krav 5: after a superset pair, the longer of the two rests.
+  const pairRest = (a: number, b: number) => Math.max(items[a].restSec, items[b].restSec);
   /** After a set (or the last set's feel question): in a superset, straight on to the partner if it is a set
    *  behind, otherwise rest and then the partner; alone, rest and the next set. */
   const route = (res: ExerciseResult[], stayRest: number) => {
@@ -125,12 +125,14 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
       if (behind) { setFlash(`Superset: direkt vidare till ${items[p].name} – ingen vila emellan.`); setPhase('work'); return; }
       setFlash(null); setPhase('rest'); rest.start(pairRest(ex, p)); return;
     }
-    setFlash(null); setPhase('rest'); rest.start(p >= 0 ? pairRest(ex, p) : stayRest);
+    // The partner is done: the sets left are alone, with this exercise's own rest.
+    setFlash(null); setPhase('rest'); rest.start(stayRest);
   };
   const done = () => {
     vibrate(30);
     unlockAudio();
-    const res = results.map((x, i) => (i === ex ? { ...x, sets: [...x.sets, { kg: it.bodyweight ? 0 : kg, reps, t0: workStart.current, t1: Date.now() }], ...(partnerOf(ex) >= 0 ? { paired: true } : {}) } : x));
+    const pp = partnerOf(ex);
+    const res = results.map((x, i) => (i === ex ? { ...x, sets: [...x.sets, { kg: it.bodyweight ? 0 : kg, reps, t0: workStart.current, t1: Date.now() }], ...(pp >= 0 ? { paired: true, restPlan: pairRest(ex, pp) } : {}) } : x));
     setResults(res);
     delete nextKg.current[ex];
     setAdjusted(null);
@@ -226,7 +228,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   // Short on time: the rest of the session as supersets.
   const leftPos = items.map((_, i) => i).filter((i) => i >= ex && isOpen(i, results) && partnerOf(i) < 0);
   const ssPlan = supersetPairs(items, leftPos);
-  const ssTime = supersetMinutes(items, leftPos, ssPlan);
+  const ssTime = supersetMinutes(items, leftPos, ssPlan, ctx ? timeModel(ctx.logs.slice(0, 30)) : undefined);
   const startSupersets = () => { setPairs([...pairs, ...ssPlan]); setSsOpen(false); setListOpen(false); };
   const eqToday = ctx ? equipmentAt(ctx.profile, ctx.checkin.place) : null;
   const addable = eqToday ? EXERCISES.filter((e) => canDo(e, eqToday) && e.group !== 'Höftrehab' && !items.some((i) => i.id === e.id)
