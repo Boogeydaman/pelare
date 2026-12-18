@@ -2,7 +2,7 @@
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import type { ExerciseResult, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
-import { type Priority, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
+import { type Priority, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
 import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
@@ -566,6 +566,16 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
       r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets };
     }
   }
+  // Krav 8: strength and conditioning exercises are not suggested in Rullande when the goal is muscle –
+  // a deadlift becomes a Romanian deadlift (same muscles, trained longer), carries and warm-ups go.
+  if (rolling && ctx.profile.goals.gym === 'muscle') {
+    for (let k = resolved.length - 1; k >= 0; k--) {
+      const r = resolved[k];
+      if (!STRENGTH_TAG.has(r.base.id)) continue;
+      const alt = r.base.id === 'deadlift' && !resolved.some((x) => x.base.id === 'rdl') ? resolve('rdl', eq) : null;
+      if (alt) { r.base = alt; r.slot = { ex: alt.id, sets: r.slot.sets }; } else if (resolved.length > 3) resolved.splice(k, 1);
+    }
+  }
   // Krav 6: the lower back – at most one barbell hinge per session, and no deadlift two sessions in a row.
   const back: string[] = [];
   if (!special0) {
@@ -799,7 +809,9 @@ export function similar(id: string, eq: Set<Need>): Exercise[] {
   if (!ex) return [];
   const main = new Set(ex.primary);
   const can = (e: Exercise) => e.needs.every((n) => eq.has(n));
-  const score = (e: Exercise) => e.primary.filter((m) => main.has(m)).length * 3 + e.secondary.filter((m) => main.has(m)).length + (ex.alt?.includes(e.id) ? 4 : 0) + (e.compound === ex.compound ? 1 : 0) + (e.needs.length && eq.has('barbell') ? 2 : 0);
+  // Krav 8 as tie-breaks: stretched first, machine or cable for isolation, less lower-back load.
+  const tags = (e: Exercise) => (STRETCH_TAG.has(e.id) ? 0.5 : 0) + (!e.compound && (e.needs.includes('machine') || e.needs.includes('cable')) ? 0.25 : 0) - (LOW_BACK.has(e.id) ? 0.25 : 0);
+  const score = (e: Exercise) => e.primary.filter((m) => main.has(m)).length * 3 + e.secondary.filter((m) => main.has(m)).length + (ex.alt?.includes(e.id) ? 4 : 0) + (e.compound === ex.compound ? 1 : 0) + (e.needs.length && eq.has('barbell') ? 2 : 0) + tags(e);
   return Object.values(EX).filter((e) => e.id !== id && can(e) && e.primary.some((m) => main.has(m)))
     .sort((a, b) => score(b) - score(a)).slice(0, 8);
 }
@@ -995,6 +1007,7 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
   const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((s) => s.slots.map((x) => x.ex))))]
     .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && canDo(ex, eq) && ex.group !== 'Höftrehab' && ex.group !== 'Mage' && ex.unit !== 'sek');
   const doneIds = new Set(today.map((r) => r.id));
+  const core = coreIds(ctx.profile);
   const count = minutes >= 20 ? 2 : 1;
   const items: StrengthItem[] = [];
   const why: string[] = [];
@@ -1004,8 +1017,8 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
     if (used.has(m)) continue;
     // An exercise for this muscle that loads nothing trained today or still tired; done before first, then
     // the simplest (fewest main muscles – at the end of a session an isolation exercise costs the least).
-    const options = pool.filter((ex) => ex.primary[0] === m && !doneIds.has(ex.id) && !ex.primary.some((x) => off(x) && x !== focus) && !(items[0] && superset && ex.primary.some((x) => EX[items[0].id].primary.includes(x))))
-      .sort((a, b) => history(ctx.logs, b.id).length - history(ctx.logs, a.id).length || a.primary.length - b.primary.length);
+    const options = pool.filter((ex) => ex.primary[0] === m && !doneIds.has(ex.id) && suggestable(ex, ctx.profile) && !ex.primary.some((x) => off(x) && x !== focus) && !(items[0] && superset && ex.primary.some((x) => EX[items[0].id].primary.includes(x))))
+      .sort(suggestOrder(ctx.logs, core));
     const ex = options[0];
     if (!ex) continue;
     const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
@@ -1153,13 +1166,30 @@ const FINISH: Muscle[] = ['side_delt', 'rear_delt', 'calves', 'hamstrings', 'bic
 /** Muscles that can take over isolation sets (front delts get plenty from pressing; abs have their own sessions). */
 const REBALANCE: Muscle[] = ['side_delt', 'rear_delt', 'hamstrings', 'calves', 'biceps', 'triceps', 'chest', 'lats', 'upper_back', 'quads', 'glutes'];
 
+/**
+ * Krav 8: the order exercises are suggested in – your core choice first, then one trained at long muscle
+ * length (stretched: overhead triceps, leg curls, Bayesian curls … grow more, Maeo 2021/2023, Pedrosa 2022),
+ * machine or cable for isolation, less load on the lower back, and last the ones you have done most.
+ */
+export function suggestOrder(logs: SessionLog[], core: Set<string> = new Set()): (a: Exercise, b: Exercise) => number {
+  const n = new Map<string, number>();
+  const done = (id: string) => n.get(id) ?? (n.set(id, history(logs, id).length), n.get(id)!);
+  const key = (ex: Exercise) => [core.has(ex.id) ? 0 : 1, STRETCH_TAG.has(ex.id) ? 0 : 1,
+    !ex.compound && (ex.needs.includes('machine') || ex.needs.includes('cable')) ? 0 : 1, LOW_BACK.has(ex.id) ? 1 : 0, -done(ex.id), ex.primary.length];
+  return (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+}
+/** Krav 3: the exercises on your core list this block. */
+export const coreIds = (profile: Profile) => new Set(Object.values(profile.gymBlock?.days ?? {}).flat().map((x) => x.ex));
+/** Krav 8: strength and conditioning exercises are never suggested on their own when the goal is muscle. */
+export const suggestable = (ex: Exercise, profile: Profile) => !(profile.goals.gym === 'muscle' && STRENGTH_TAG.has(ex.id));
+
 /** An isolation exercise for a muscle: one of yours for it first, else one from the programmes you can do here. */
-function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, logs: SessionLog[], skip: Set<string>): Exercise | null {
+function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, logs: SessionLog[], skip: Set<string>, profile?: Profile): Exercise | null {
   const mine = [...bank.entries()].filter(([r]) => r.split(':')[1].startsWith('i') && r.split(':')[0].split('+')[0] === m).flatMap(([, ids]) => ids).find((id) => !skip.has(id) && EX[id].unit !== 'sek');
   if (mine) return EX[mine];
   const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((x) => x.slots.map((y) => y.ex))))]
-    .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && !ex.compound && ex.primary[0] === m && canDo(ex, eq) && ex.unit !== 'sek' && !skip.has(ex.id));
-  return pool.sort((a, b) => history(logs, b.id).length - history(logs, a.id).length || a.primary.length - b.primary.length)[0] ?? null;
+    .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && !ex.compound && ex.primary[0] === m && canDo(ex, eq) && ex.unit !== 'sek' && !skip.has(ex.id) && (!profile || suggestable(ex, profile)));
+  return pool.sort(suggestOrder(logs))[0] ?? null;
 }
 
 /**
@@ -1185,7 +1215,7 @@ function rebalance(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
     const want = REBALANCE.filter((m) => W(m) > 0 && !tired.has(m) && !inSession.has(m) && recent[m] + sess(m) < goal(m) - 2)
       .sort((a, b) => (goal(b) - recent[b] - sess(b)) * W(b) - (goal(a) - recent[a] - sess(a)) * W(a));
     for (const m of want) {
-      const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
+      const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)), ctx.profile);
       if (!n) continue;
       notes.push(`${n.name} i stället för ${d.name.toLowerCase()}: ${MUSCLE_NAME[ex.primary[0]].toLowerCase()} har redan ${fmtKg(recent[ex.primary[0]] + sess(ex.primary[0]) - d.sets)} set senaste veckan, ${MUSCLE_NAME[m].toLowerCase()} ${fmtKg(recent[m] + sess(m))} av ${fmtKg(goal(m))}.`);
       const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
@@ -1216,7 +1246,7 @@ function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
   const added: string[] = [];
   for (const m of want) {
     if (added.length >= 2) break;
-    const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
+    const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)), ctx.profile);
     if (!n || n.primary.some((x) => inSession.has(x))) continue;
     const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
     const it = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: Math.min(3, Math.floor(goal(m) - recent[m] - sess(m))) }, lastDone(ctx.logs, n.id), o);

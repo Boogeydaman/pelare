@@ -467,7 +467,8 @@ describe('Fjärde set när tiden räcker', () => {
   });
   it('inte när du är trött, och inte när tiden är kort', () => {
     expect(Math.max(...sets(ctx4(90, 'trott')))).toBeLessThanOrEqual(3);
-    expect(Math.max(...sets(ctx4(45)))).toBeLessThanOrEqual(3);
+    // Supersets (krav 5) leave room at 45 min; at 30 there is none.
+    expect(Math.max(...sets(ctx4(30)))).toBeLessThanOrEqual(3);
   });
 });
 
@@ -573,6 +574,32 @@ describe('Krav 5: supersets som standard och tider som lärs', () => {
     expect(tm.overheadMin).toBe(10);
     // Too little data for another exercise: the defaults.
     expect(tm.work({ id: 'row', reps: [6, 10] })).toBe(40);
+  });
+});
+
+describe('Krav 8: taggar och ordningen förslagen kommer i', () => {
+  it('en övning på lång muskellängd föreslås före en otaggad för samma muskel och typ', async () => {
+    const { suggestOrder } = await import('./planner');
+    const sorted = [EX.preacher_curl, EX.bayesian_curl, EX.db_curl].sort(suggestOrder([]));
+    expect(sorted[0].id).toBe('bayesian_curl');
+    const tri = [EX.skullcrusher, EX.oh_triceps].sort(suggestOrder([]));
+    expect(tri[0].id).toBe('oh_triceps');
+    // Your core choice goes first.
+    expect([EX.bayesian_curl, EX.preacher_curl].sort(suggestOrder([], new Set(['preacher_curl'])))[0].id).toBe('preacher_curl');
+  });
+  it('styrke- och konditionsövningar föreslås aldrig av sig själva när målet är muskler', async () => {
+    const { suggestable } = await import('./planner');
+    const muscle = profile({ goals: { gym: 'muscle', run: '5k', mobility: 'general' } });
+    expect(suggestable(EX.shrug, muscle)).toBe(false);
+    expect(suggestable(EX.farmer_carry, muscle)).toBe(false);
+    expect(suggestable(EX.shrug, profile())).toBe(true);
+    // Rullande for muscle: a deadlift in a session becomes a Romanian deadlift.
+    const roll = profile({ goals: { gym: 'muscle', run: '5k', mobility: 'general' }, enrollments: { ...profile().enrollments, gym: { programId: 'rolling', startedAt: ago(24 * 30) } } });
+    const p = build(ctx({ profile: roll }), { type: 'x', title: 'x', slots: [{ ex: 'deadlift', sets: 3 }, { ex: 'bench', sets: 3 }, { ex: 'cs_row', sets: 3 }, { ex: 'farmer_carry', sets: 2 }] });
+    const ids = p.content.kind === 'strength' ? p.content.items.map((i) => i.id) : [];
+    expect(ids).toContain('rdl');
+    expect(ids).not.toContain('deadlift');
+    expect(ids).not.toContain('farmer_carry');
   });
 });
 
@@ -754,9 +781,10 @@ describe('Rullande: dina övningar och en jämn vecka', () => {
     const tb = PROGRAM_BY_ID.totalbody.sessions[0];
     const q = build(at('rolling', 90, [log(2, ['multi_lunge']), log(5, ['multi_lunge']), log(9, ['hack_squat']), log(12, ['hack_squat'])]), tb);
     const items = q.content.kind === 'strength' ? q.content.items : [];
-    expect(items[0].id).toBe('multi_lunge');
-    expect(items[1].id).toBe('hack_squat');
-    expect(items[1].reps).toEqual([6, 10]);
+    // Krav 8: with the goal muscle the warm-up lunge (a conditioning exercise) is not suggested at all.
+    expect(items.map((i) => i.id)).not.toContain('multi_lunge');
+    expect(items[0].id).toBe('hack_squat');
+    expect(items[0].reps).toEqual([6, 10]);
   });
 
   it('avslutning för muskler som ligger efter när tiden räcker – aldrig när den inte gör det', () => {
