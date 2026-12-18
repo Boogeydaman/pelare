@@ -1,7 +1,8 @@
 // Bålpass: a short core session suggested after every other gym or running session.
 // Core muscles recover quickly and respond well to short, frequent work, so 6–10 minutes
 // two to three times a week is enough. The three sessions rotate front, sides and back,
-// following McGill's "big three" (curl-up/dead bug, side plank, bird dog) plus anti-rotation (H).
+// following McGill's "big three" (curl-up/dead bug, side plank, bird dog) plus anti-rotation (H), and one
+// rotation with load (the woodchop; coach experience, level D [81]) – a side plank where there is no cable.
 import type { PlannedSession, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
 import { EX } from './exercises';
@@ -15,7 +16,7 @@ const s = (ex: string, sets = 2, note?: string) => ({ ex, sets, note });
 export const CORE: SessionTemplate[] = [
   { type: 'core_a', title: 'Bålpass: framsida och sidor', slots: [s('dead_bug', 2, 'Per sida.'), s('side_plank', 2, 'Per sida.'), s('plank', 2)] },
   { type: 'core_b', title: 'Bålpass: stabilitet', slots: [s('bird_dog', 2, 'Per sida.'), s('pallof_press', 2, 'Per sida.'), s('cable_crunch', 2)] },
-  { type: 'core_c', title: 'Bålpass: hela bålen', slots: [s('hanging_knee', 2), s('side_plank', 2, 'Per sida.'), s('dead_bug', 2, 'Per sida.')] },
+  { type: 'core_c', title: 'Bålpass: hela bålen', slots: [s('hanging_knee', 2), s('cable_chop', 2, 'Per sida.'), s('dead_bug', 2, 'Per sida.')] },
 ];
 
 /** The short follow-along ab workouts, in turn (the 20-minute one is a quick start of its own). */

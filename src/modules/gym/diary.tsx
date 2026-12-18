@@ -7,6 +7,7 @@ import { useCtx } from '../../core/ctx';
 import { saveProfile } from '../../core/db';
 import { PROGRAM_BY_ID } from './programs';
 import { MusclePriority } from './priority';
+import { ExplosiveSetting } from './explosive';
 import { CoreList } from './coreList';
 import { fmtDate } from '../../core/format';
 import { Empty, Section } from '../../shared/layout/page';
@@ -145,7 +146,7 @@ export function WeekExplain({ ctx }: { ctx: ModuleCtx }) {
 /** On the gym program page. */
 export function GymProgramExtra() {
   const ctx = useCtx();
-  return ctx ? <><GymSplitNotice /><WeekExplain ctx={ctx} /><CoreList /><MusclePriority /></> : null;
+  return ctx ? <><GymSplitNotice /><WeekExplain ctx={ctx} /><CoreList /><MusclePriority /><ExplosiveSetting /></> : null;
 }
 
 /**

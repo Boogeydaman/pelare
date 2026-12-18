@@ -48,6 +48,8 @@ export interface Profile {
   gymBlock?: GymBlock;
   /** Deload suggested on signals: accepted for a week (Monday), declined on a day, and when the last one was. */
   deload?: { week?: string; declined?: string; last?: string };
+  /** Explosivstart – a few minutes of jumps first in every gym session. On unless set to false. */
+  explosive?: boolean;
   createdAt: string;
 }
 
@@ -102,13 +104,17 @@ export interface StrengthItem {
   deload?: boolean; // a deload session: not used to judge progress
   firstTime?: boolean; // never done before: the reps-left question after the first set is required
 }
+/** Explosivstart: a jump or push done with full intent and full rest – no weight, not counted as sets. */
+export interface PrimerItem { id: string; name: string; sets: number; reps: number; sides?: 2; cue: string }
+/** The explosive start as done: sets per drill, and when it started and ended (to learn how long it takes). */
+export interface PrimerLog { done: { id: string; sets: number }[]; t0?: number; t1?: number }
 export interface RunSegment { label: string; seconds: number; effort: 'gå' | 'lugnt' | 'hårt' | 'vila' }
 /** One interval in a follow-along workout: work for `seconds` (split per side when sides = 2), then rest. */
 export interface CircuitItem { id: string; name: string; cue: string; seconds: number; rest: number; sides?: 2; label?: string }
 export interface HoldItem { id: string; name: string; seconds: number; sides: 1 | 2; rounds: number; cue: string }
 
 export type Content =
-  | { kind: 'strength'; items: StrengthItem[]; pairs?: [number, number][] } // pairs: positions done as supersets
+  | { kind: 'strength'; items: StrengthItem[]; pairs?: [number, number][]; primer?: PrimerItem[]; primerMin?: number } // pairs: positions done as supersets; primer: the explosive start
   | { kind: 'run'; segments: RunSegment[] }
   | { kind: 'mobility'; holds: HoldItem[] }
   | { kind: 'circuit'; items: CircuitItem[] }
@@ -140,7 +146,7 @@ export interface ExerciseResult {
 }
 
 export type LogData =
-  | { kind: 'strength'; exercises: ExerciseResult[] }
+  | { kind: 'strength'; exercises: ExerciseResult[]; primer?: PrimerLog }
   | { kind: 'run'; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[] } // zone: seconds in/over/under the target pace; splits: seconds per km
   | { kind: 'mobility'; holdsDone: number }
   | { kind: 'circuit'; done: number; total: number }

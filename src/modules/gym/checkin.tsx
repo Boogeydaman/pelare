@@ -6,8 +6,9 @@ import type { WeeklyCheck } from '../../core/types';
 import { NumberInput, parseNum } from '../../shared/ui/fields';
 import { Segmented, color } from '../../shared/ui/kit';
 import { weekKey } from '../common';
-import { WEIGHT, acceptDeload, declineDeload, deloadSignal, dietMessage, lastWeight, proteinGrams, weeklyDone } from './body';
+import { JUMP, WEIGHT, acceptDeload, declineDeload, deloadSignal, dietMessage, lastWeight, proteinGrams, weeklyDone } from './body';
 import { deloadWeek } from './planner';
+import { explosiveOn } from './primer';
 
 const MEASURES: [string, string][] = [['waist', 'Midja'], ['arm', 'Överarm'], ['thigh', 'Lår']];
 const card = 'mt-4 rounded-[24px] px-5 py-4';
@@ -23,6 +24,8 @@ export function WeeklyCheckin() {
   if (!ctx || !ctx.profile.enrollments.gym || ctx.profile.enrollments.gym.programId === 'hip_rehab' || weeklyDone(ctx.weekly, ctx.now)) return null;
   const known = parseNum(w) ?? lastWeight(ctx.tests);
   const measuredLately = ctx.tests.some((t) => t.testId === 'waist' && ctx.now.getTime() - new Date(t.date).getTime() < 28 * 864e5);
+  // The broad jump only for those who get the jumps (not with a hip replacement).
+  const jumpedLately = !explosiveOn(ctx.profile, ctx.now) || !!ctx.profile.rehab || ctx.tests.some((t) => t.testId === JUMP && ctx.now.getTime() - new Date(t.date).getTime() < 28 * 864e5);
   const save = async (skipped: boolean) => {
     const at = new Date().toISOString();
     const entry: WeeklyCheck = { week: weekKey(ctx.now), at, ...(skipped ? { skipped: true } : { ...(protein !== null ? { protein } : {}), ...(sleep ? { sleep } : {}) }) };
@@ -30,6 +33,8 @@ export function WeeklyCheckin() {
       const kg = parseNum(w);
       if (kg && kg > 25 && kg < 300) await saveTest({ id: uid(), module: 'gym', testId: WEIGHT, value: Math.round(kg * 10) / 10, unit: 'kg', date: at });
       for (const [id] of MEASURES) { const v = parseNum(m[id] ?? ''); if (v && v > 5 && v < 250) await saveTest({ id: uid(), module: 'gym', testId: id, value: Math.round(v * 10) / 10, unit: 'cm', date: at }); }
+      const j = parseNum(m[JUMP] ?? '');
+      if (j && j >= 30 && j <= 400) await saveTest({ id: uid(), module: 'gym', testId: JUMP, value: Math.round(j), unit: 'cm', date: at });
     }
     await saveWeekly([entry, ...(ctx.weekly ?? []).filter((x) => x.week !== entry.week)].slice(0, 104));
   };
@@ -52,6 +57,9 @@ export function WeeklyCheckin() {
             {MEASURES.map(([id, label]) => (
               <div key={id} className="mt-2 flex items-center justify-between gap-3"><span className="text-[15px]">{label}</span><NumberInput value={m[id] ?? ''} onChange={(v) => setM({ ...m, [id]: v })} unit="cm" decimal ariaLabel={`${label} i centimeter`} /></div>
             ))}
+            {!jumpedLately && (
+              <div className="mt-2 flex items-center justify-between gap-3"><span className="text-[15px] leading-tight">Längdhopp jämfota<span className="block text-[12px] text-ink2">Bästa av tre</span></span><NumberInput value={m[JUMP] ?? ''} onChange={(v) => setM({ ...m, [JUMP]: v })} unit="cm" ariaLabel="Längdhopp jämfota i centimeter" /></div>
+            )}
           </div>
         ) : <button onClick={() => setMore(true)} className="mt-3 text-[14px] font-medium underline underline-offset-4">Lägg till mått (valfritt)</button>
       )}

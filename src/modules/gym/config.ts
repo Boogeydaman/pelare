@@ -80,7 +80,7 @@ export const STANDARD_CORE: Record<CoreDay, CoreSlot[]> = {
 };
 
 /** Krav 5: exercises done one side at a time – twice the working time. */
-export const UNILATERAL = new Set(['bulgarian', 'bulgarian_bw', 'split_squat', 'step_up', 'sl_leg_press', 'high_cable_row', 'sl_rdl', 'glute_bridge', 'sl_hip_thrust', 'pistol', 'assisted_pistol', 'lp_calf', 'db_row', 'bayesian_curl', 'reverse_lunge', 'bb_reverse_lunge', 'cossack']);
+export const UNILATERAL = new Set(['bulgarian', 'bulgarian_bw', 'split_squat', 'step_up', 'sl_leg_press', 'high_cable_row', 'sl_rdl', 'glute_bridge', 'sl_hip_thrust', 'pistol', 'assisted_pistol', 'lp_calf', 'db_row', 'bayesian_curl', 'reverse_lunge', 'bb_reverse_lunge', 'cossack', 'cable_chop']);
 /** Krav 5: default working time per set, seconds, and the default switch-over for a whole session, minutes. */
 export const WORK_SEC = 40;
 export const TRANSITION_MIN = 5;
@@ -93,3 +93,30 @@ export const STRETCH_TAG = new Set(['oh_triceps', 'leg_curl', 'bayesian_curl', '
 export const LOW_BACK = new Set(['deadlift', 'rdl', 'barbell_row', 'squat', 'front_squat', 'high_pull', 'back_ext', 'bb_reverse_lunge', 'lunge_bar']);
 /** Krav 6: barbell hip hinges – at most one per session, and no deadlifts two sessions in a row. */
 export const BARBELL_HINGE = new Set(['deadlift', 'rdl']);
+
+/**
+ * Explosivstart: a few minutes of jumps with full intent first in a gym session. Power falls earlier and
+ * faster than strength with age and predicts everyday function better (Reid & Fielding 2012 [76]); running
+ * and lifting together hold back explosive strength but not muscle or max strength (Schumann 2022 [77]);
+ * jump training builds jump height (Markovic 2007 [79]) and running economy (Balsalobre-Fernández 2016 [80]).
+ * The doses are rules of thumb (startvärden): few contacts, full rest, never to fatigue.
+ */
+export const PRIMER = {
+  /** The full start (three drills) from this many minutes in the session, two drills from `shortFrom` –
+   *  under that the lifting gets all the time (the warm-up sets are still lifted fast). */
+  fullFrom: 45, shortFrom: 35,
+  /** Sessions with the start done before the dose steps up. */
+  stepAt: [6, 18] as [number, number],
+  /** Minutes per set all in (the jumps, walking back, rest) until your own times are known. */
+  minPerSet: 0.65,
+};
+/** The two drill sets, in turn: a fast in-place drill, a maximal jump and one more (one leg or upper body). */
+export const PRIMER_DRILLS: [string[], string[]] = [['pogo', 'cmj', 'skater'], ['pogo', 'broad_jump', 'plyo_pushup']];
+/** Sets × reps per drill at each dose step (reps per side for one-leg drills). */
+export const PRIMER_DOSE: Record<string, [number, number][]> = {
+  pogo: [[2, 10], [2, 15], [2, 20]],
+  cmj: [[2, 3], [3, 3], [3, 4]],
+  broad_jump: [[2, 3], [3, 3], [3, 4]],
+  skater: [[2, 3], [2, 4], [3, 4]],
+  plyo_pushup: [[2, 4], [2, 5], [3, 5]],
+};

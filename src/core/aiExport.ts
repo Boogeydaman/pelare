@@ -6,7 +6,8 @@ import type { ModuleCtx } from '../modules/types';
 import { MODULE_LIST } from '../modules/registry';
 import { EX, MUSCLE_NAME, MUSCLES, loadUnit, type Muscle } from '../modules/gym/exercises';
 import { muscleTargets, volume } from '../modules/gym/planner';
-import { weightMean, weightPerMonth } from '../modules/gym/body';
+import { jumpSeries, weightMean, weightPerMonth } from '../modules/gym/body';
+import { DRILLS } from '../modules/gym/primer';
 import { gymDaysOf, isMinWeek, weekKey } from '../modules/common';
 import { km, runs } from '../modules/run/planner';
 import { fmtPaceS, fmtTime, paceZones } from '../modules/run/pace';
@@ -86,6 +87,10 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
   const wk = (ctx.weekly ?? []).filter((w) => !w.skipped).slice(0, 8);
   if (wk.length) p(`- Veckoincheckningar (nyast först; dagar med minst 1,6 g protein per kilo, sömn): ${wk.map((w) => `${w.week}: ${w.protein ?? '–'} dagar, sömn ${w.sleep ?? '–'}`).join('; ')}`);
   if (profile.deload?.last) p(`- Senaste deload: ${d10(profile.deload.last)}`);
+  // The explosive start and its test.
+  p(`- Explosivstart (hopp med full kraft först i gympassen): ${profile.explosive === false ? 'avstängd' : 'på'}`);
+  const jumps = jumpSeries(ctx.tests);
+  if (jumps.length) p(`- Längdhopp jämfota, bästa av tre: ${jumps.slice(-6).map((t) => `${d10(t.date)} ${t.value} cm`).join(', ')}`);
   for (const m of MODULE_LIST) {
     try {
       const v = m.program(ctx);
@@ -159,6 +164,8 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
       if (l.data?.kind !== 'strength') continue;
       const total = l.data.exercises.reduce((a, r) => a + r.sets.length, 0);
       p(`### ${d10(l.startedAt)} ${new Date(l.startedAt).toTimeString().slice(0, 5)} – ${l.title} (${l.minutes} min, ${total} set${l.feel ? `, känsla ${FEEL[l.feel]}` : ''})`);
+      const pr = l.data.primer?.done.filter((d) => d.sets);
+      if (pr?.length) p(`Explosivstart: ${pr.map((d) => `${DRILLS[d.id]?.name.toLowerCase() ?? d.id} ${d.sets} set`).join(', ')}${l.data.primer?.t0 && l.data.primer.t1 ? ` (${Math.round((l.data.primer.t1 - l.data.primer.t0) / 60000)} min)` : ''}`);
       p();
       p('| Övning | Set (vikt×reps) | Repintervall | Känsla sista setet | Reps kvar och tider per set | Muskler |');
       p('|---|---|---|---|---|---|');

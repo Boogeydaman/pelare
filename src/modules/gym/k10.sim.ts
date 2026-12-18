@@ -166,7 +166,7 @@ export function simulateK10(name: SimName, weeks = 12, seed = 7): K10Result {
     }
     const gap = lastSession ? (now.getTime() - lastSession) / DAY : 0;
     const results = p.content.items.filter((i) => i.sets > 0).map((it) => perform(it, body, plan, r));
-    const log: SessionLog = { id: `g${w}-${d}`, module: 'gym', type: tpl.type, title: tpl.title, startedAt: now.toISOString(), minutes: p.minutes, form: 'okej', data: { kind: 'strength', exercises: results } };
+    const log: SessionLog = { id: `g${w}-${d}`, module: 'gym', type: tpl.type, title: tpl.title, startedAt: now.toISOString(), minutes: p.minutes, form: 'okej', data: { kind: 'strength', exercises: results, ...(p.content.primer ? { primer: { done: p.content.primer.map((d) => ({ id: d.id, sets: d.sets })) } } : {}) } };
     if (gap >= 10) comeback.add(log.id);
     for (const it of p.content.items) if ((it as StrengthItem & { plateau?: string }).plateau) plateaus.push({ week: w + 1, ex: it.id });
     logs.unshift(log);

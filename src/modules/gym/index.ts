@@ -11,7 +11,8 @@ import { abcMode, bodyPartFatigue, build, gymRestUntil, muscleList, muscleTarget
 import { HOWTO } from './howto';
 import { GymDiary, GymProgramExtra, GymSplitNotice } from './diary';
 import { DeloadCard, DietCard } from './checkin';
-import { keyLifts, maxTrend, weightPerMonth } from './body';
+import { jumpSeries, keyLifts, maxTrend, weightPerMonth } from './body';
+import { DRILLS, type Drill } from './primer';
 
 function GymNotice() {
   return createElement('div', null, createElement(GymSplitNotice), createElement(DeloadCard), createElement(DietCard));
@@ -43,6 +44,14 @@ function libraryItem(e: Exercise): LibraryItem {
   return {
     id: e.id, name: e.name, group: e.group, tips: e.tips, extra, anim: HOWTO[e.id]?.anim, how: HOWTO[e.id]?.how, form: FORM[e.id],
     meta: `${e.needs.length ? e.needs.map((n) => NEED_NAME[n]).join(' + ') : 'Kroppsvikt'} · ${e.primary.map((m) => MUSCLE_NAME[m].toLowerCase()).join(', ')}`,
+  };
+}
+
+/** The explosive start's drills in the library, a group of their own. */
+function drillItem(d: Drill): LibraryItem {
+  return {
+    id: d.id, name: d.name, group: 'Explosivt', tips: d.tips, anim: d.anim, how: d.how, meta: 'Kroppsvikt · explosivstart',
+    extra: [{ label: 'Dos', value: 'Få reps med full kraft och full vila – aldrig till trötthet.' }, { label: 'Varför', value: d.why }],
   };
 }
 
@@ -140,6 +149,11 @@ export const gym: TrainingModule = {
     const wpm = weightPerMonth(ctx.tests, ctx.now);
     const body: Metric[] = wpm === null ? [] : [{ id: 'weight_trend', label: 'Vikt, förändring per månad (7-dagarsmedel)', value: `${wpm >= 0 ? '+' : ''}${fmt1(wpm)}`, unit: '%',
       change: ctx.profile.goals.gym === 'muscle' ? 'För att bygga muskler: +0,5–1 % i månaden' : undefined }];
+    // The explosive start's test: the standing broad jump, best of three, about once a month.
+    const jumps = jumpSeries(ctx.tests);
+    const jd = jumps.length > 1 ? jumps[jumps.length - 1].value - jumps[0].value : 0;
+    const jump: Metric[] = jumps.length ? [{ id: 'broad_jump', label: 'Längdhopp jämfota', value: String(jumps[jumps.length - 1].value), unit: 'cm', series: jumps.slice(-12).map((t) => t.value),
+      change: jumps.length > 1 ? `${jd >= 0 ? '+' : ''}${jd} cm sedan första` : undefined }] : [];
     const T = muscleTargets(ctx);
     const v = weekVolume(ctx);
     const withT = MUSCLES.filter((m) => T.per[m]);
@@ -148,6 +162,7 @@ export const gym: TrainingModule = {
     return [
       ...lifts,
       ...body,
+      ...jump,
       { id: 'volume', label: 'Muskler i målet, senaste 7 dagarna', value: `${atGoal}`, unit: `av ${withT.length}`,
         bars: withT.map((m) => ({ label: MUSCLE_NAME[m], value: Math.round(v[m] * 2) / 2, target: T.per[m]!.goal })) },
       { id: 'sets', label: 'Set per vecka', value: String(sets[sets.length - 1]), series: sets },
@@ -155,7 +170,7 @@ export const gym: TrainingModule = {
   },
 
   // A getter: your own exercises are added to EXERCISES at runtime.
-  get library() { return { title: 'Övningar', groups: GROUPS, items: EXERCISES.map(libraryItem) }; },
+  get library() { return { title: 'Övningar', groups: [...GROUPS, 'Explosivt'], items: [...EXERCISES.map(libraryItem), ...Object.values(DRILLS).map(drillItem)] }; },
   describe: (l) => (l.data?.kind === 'strength' ? `${l.data.exercises.length} övningar · ${l.data.exercises.reduce((a, e) => a + e.sets.length, 0)} set` : `${l.minutes} min`),
   fatigue: bodyPartFatigue,
   load(l) {

@@ -116,6 +116,34 @@ export const ARTICLES: Article[] = [
     sources: [1, 2, 3, 4, 5, 10, 12, 13, 21, 28],
   },
   {
+    id: 'explosivt', group: 'Pelarna', topic: 'gym', minutes: 3, kicker: 'Gym',
+    title: 'Explosivt: därför hoppar du först',
+    lead: 'Tunga lyft ger muskler och styrka, löpning ger kondition. Men förmågan att ta i snabbt – att resa sig, kliva upp eller fånga ett snubbel – tränas inte av någon av dem.',
+    sections: [
+      { h: 'Det som försvinner först', p: [
+        'Kraften du kan utveckla snabbt minskar tidigare och fortare med åren än styrkan gör. Den hänger också tätare ihop med hur du klarar vardagen: äldre med låg sådan kraft hade två till tre gånger högre risk för rörelsehinder än de med låg styrka [76].',
+        'Efter några års träning blir det tydligt: ännu ett par kilo i knäböj ger större och starkare ben, men gör dig inte snabbare. Kroppen blir bra på det den tränar.',
+      ] },
+      { h: 'Gym och löpning tillsammans', p: [
+        'En sammanställning av 43 studier visar att konditionsträning inte stör muskeltillväxt eller maxstyrka. Den explosiva styrkan blev däremot sämre när man kombinerade, mest när båda gjordes i samma pass [77]. Den som både lyfter och springer har alltså mest att vinna på några minuters hopp.',
+        'Hopp förbättrar hopphöjden [79], och styrka tillsammans med hopp gör också löpsteget billigare [80].',
+      ] },
+      { h: 'Så gör appen', p: [
+        'Varje gympass börjar med cirka 5 minuters explosivstart: pogohopp, ett maxhopp (upphopp eller längdhopp) och sidohopp på ett ben eller explosiva armhävningar, varannan gång. Det behövs ingen utrustning.',
+        'Få reps, full kraft och full vila. Sluta innan det blir tungt, för det är snabbheten som tränas och inte konditionen. Dosen ökar långsamt efter 6 och 18 pass. Trött eller sjuk: ingen explosivstart den dagen.',
+        'Uppvärmningsseten före basövningarna lyfts så snabbt du kan, kontrollerat ner och explosivt upp. Att försöka lyfta snabbt gav nästan dubbelt så stor styrkeökning som att medvetet lyfta långsamt [78], och det kostar ingen extra tid.',
+        'En gång i månaden kan du mäta ett längdhopp jämfota, bästa av tre. Kurvan visar om du blir mer explosiv.',
+      ] },
+      { h: 'Rotation', p: [
+        'Bålpasset har en vedhuggare i kabel, en vridning med belastning som gymmets övningar annars nästan aldrig tränar. Stödet är mest tränares erfarenhet [81], men övningen är kort och skonsam.',
+      ] },
+      { h: 'Efter höftprotes', p: [
+        'Under rehaben finns ingen explosivstart. Efter klartecken blir det bara låga hopp och explosiva armhävningar – höga hopp och sidohopp rekommenderas inte efter höftprotes [44].',
+      ] },
+    ],
+    sources: [76, 77, 78, 79, 80, 81, 44],
+  },
+  {
     id: 'hoftprotes', group: 'Pelarna', topic: 'gym', minutes: 5, kicker: 'Efter höftprotes',
     title: 'Träning efter höftprotes: en fas i taget',
     lead: 'En ny höft ska ge ett bättre liv – och styrketräning är det som gör att du kan använda den fullt ut. Men läkningen tar den tid den tar.',

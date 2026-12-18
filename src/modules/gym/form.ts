@@ -682,6 +682,12 @@ export const FORM: Record<string, string[]> = {
     'Ovanliggande arm i höften eller uppåt.',
     'Andas lugnt.',
   ],
+  cable_chop: [
+    'Sidan mot kabeln, handtaget ovanför axeln.',
+    'Snett ner över kroppen mot motsatt höft.',
+    'Vrid genom höften och bröstryggen – inte ländryggen.',
+    'Kontrollerat tillbaka, stå emot draget.',
+  ],
   pallof_press: [
     'Stå i sidled mot kabeln, handtaget mot bröstet.',
     'Pressa rakt fram och motstå vridningen.',

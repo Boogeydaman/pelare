@@ -2,7 +2,7 @@ import { ArrowLeftRight, Check, ChevronLeft, Info, ListOrdered, Minus, Plus, Tim
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beep, unlockAudio } from '../../shared/ui/sound';
 import { fmtClock, fmtNum, vibrate } from '../../core/format';
-import type { ExerciseResult, Feel, StrengthItem } from '../../core/types';
+import type { ExerciseResult, Feel, LogData, PrimerLog, StrengthItem } from '../../core/types';
 import { Dim, ON, ON_DIM, ON_LINE, OnButton, RoundButton, ACCENT, ON_ACCENT } from '../../shared/player/parts';
 import { useCountdown } from '../../shared/ui/hooks';
 import { ExerciseVisual } from '../../shared/ui/ExerciseVisual';
@@ -14,12 +14,14 @@ import { useCtx } from '../../core/ctx';
 import { EX, EXERCISES, MUSCLE_NAME, loadUnit, type Muscle } from './exercises';
 import { canDo } from './equipment';
 import { Form as CustomForm, registerCustom, type CustomExercise } from './custom';
-import { saveCustomExercises, useCustomExercises } from '../../core/db';
-import { TextInput } from '../../shared/ui/fields';
+import { saveCustomExercises, saveTest, uid, useCustomExercises } from '../../core/db';
+import { TextInput, parseNum } from '../../shared/ui/fields';
+import { DRILLS } from './primer';
+import { JUMP } from './body';
 import { adjustKg, canPair, equipmentAt, extraExercises, muscleWeek, resultOf, similar, supersetMinutes, supersetPairs, swapItem, timeModel } from './planner';
 import type { PlayerProps } from '../types';
 
-interface Saved { ex: number; set: number; phase: 'work' | 'feel' | 'extra'; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean; pairs?: [number, number][]; skipped?: number[] }
+interface Saved { ex: number; set: number; phase: 'primer' | 'work' | 'feel' | 'extra'; prim?: Record<string, boolean>; primLog?: PrimerLog; primT0?: number; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean; pairs?: [number, number][]; skipped?: number[] }
 
 /** Move the exercise at position `j` to position `now`; the ones in between shift one step later. */
 export function moveTo<T>(list: T[], j: number, now: number): T[] {
@@ -61,7 +63,14 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     .map((it, i) => (swaps[order[i]] ? swapItem(it, swaps[order[i]], ctx?.logs ?? [], ctx?.profile, ctx?.checkin.place) ?? it : it)), [base, order, swaps, ctx?.logs, ctx?.profile, ctx?.checkin.place]);
   const [ex, setEx] = useState(saved?.ex ?? 0);
   const [set, setSet] = useState(saved?.set ?? 0);
-  const [phase, setPhase] = useState<'work' | 'rest' | 'feel' | 'check' | 'extra'>(saved?.phase ?? 'work');
+  // The explosive start (jumps with full intent) comes first when the plan has one.
+  const primer = plan.content.kind === 'strength' ? plan.content.primer ?? [] : [];
+  const [phase, setPhase] = useState<'primer' | 'work' | 'rest' | 'feel' | 'check' | 'extra'>(saved?.phase ?? (primer.length ? 'primer' : 'work'));
+  const [prim, setPrim] = useState<Record<string, boolean>>(saved?.prim ?? {});
+  const [primLog, setPrimLog] = useState<PrimerLog | undefined>(saved?.primLog);
+  const primT0 = useRef(saved?.primT0 ?? Date.now());
+  const [primHelp, setPrimHelp] = useState<number | null>(null);
+  const [jump, setJump] = useState('');
   // After the first set: how many reps were left – the next sets' weight is adjusted if it was clearly off.
   const [adjusted, setAdjusted] = useState<string | null>(null);
   const [kg, setKg] = useState(saved?.kg ?? items[0]?.kg ?? 20);
@@ -74,9 +83,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
   // Save after every change so a locked phone or reload does not lose the session.
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, kg, reps, results, swaps, warm, order, added, asked, pairs, skipped } })); } catch { /* ignore */ }
-  }, [storageKey, ex, set, phase, kg, reps, results, swaps, warm, order, added, asked, pairs, skipped]);
+    try { localStorage.setItem(KEY, JSON.stringify({ key: storageKey, state: { ex, set, phase: phase === 'rest' || phase === 'check' ? 'work' : phase, prim, primLog, primT0: primT0.current, kg, reps, results, swaps, warm, order, added, asked, pairs, skipped } })); } catch { /* ignore */ }
+  }, [storageKey, ex, set, phase, prim, primLog, kg, reps, results, swaps, warm, order, added, asked, pairs, skipped]);
   const onFinish: typeof finishOuter = (data) => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } finishOuter(data); };
+  /** The session as done: the exercises with sets, and the explosive start when it was done. */
+  const doneData = (res: ExerciseResult[]): LogData => ({ kind: 'strength', exercises: res.filter((x) => x.sets.length), ...(primLog ? { primer: primLog } : {}) });
   const [help, setHelp] = useState(false);
   const [swapOpen, setSwapOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -170,7 +181,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const canExtend = plan.module === 'gym' && !plan.type.startsWith('hip') && !plan.type.startsWith('core');
   const end = (res: ExerciseResult[]) => {
     if (canExtend && !asked && ctx) { setPhase('extra'); return; }
-    onFinish({ kind: 'strength', exercises: res.filter((x) => x.sets.length) });
+    onFinish(doneData(res));
   };
   /** Krav 7: reps left in the last set, 0–4 (4 = four or more); the old easy/moderate/hard follows from it. */
   const feel = (f: Feel, rir?: number) => {
@@ -187,7 +198,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const [focus, setFocus] = useState<Muscle | undefined>(undefined);
   const extend = (minutes: number | null, superset = false) => {
     setAsked(true);
-    if (minutes === null || !ctx) { onFinish({ kind: 'strength', exercises: results.filter((x) => x.sets.length) }); return; }
+    if (minutes === null || !ctx) { onFinish(doneData(results)); return; }
     const x = extraExercises(ctx, results, superset ? 20 : minutes, focus, superset);
     if (!x.items.length) { setNoExtra(true); return; }
     const from = base.length;
@@ -251,6 +262,74 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     if (j < 0) { end(results); return; }
     goTo(j, results); setPhase('work');
   };
+
+  /** Done with the explosive start: the ticked sets (all of them when none were ticked), or skipped. */
+  const primerDone = (skip: boolean) => {
+    const ticked = primer.map((d, k) => ({ id: d.id, sets: Array.from({ length: d.sets }, (_, j) => prim[`${k}:${j}`]).filter(Boolean).length }));
+    const any = ticked.some((d) => d.sets > 0);
+    const done = skip || any ? ticked : primer.map((d) => ({ id: d.id, sets: d.sets }));
+    setPrimLog(done.some((d) => d.sets > 0) ? { done, t0: primT0.current, t1: Date.now() } : undefined);
+    const cm = parseNum(jump);
+    if (cm && cm >= 30 && cm <= 400) void saveTest({ id: uid(), module: 'gym', testId: JUMP, value: Math.round(cm), unit: 'cm', date: new Date().toISOString() });
+    setPhase('work');
+  };
+  if (phase === 'primer') {
+    const mins = plan.content.kind === 'strength' ? plan.content.primerMin : undefined;
+    // The broad jump doubles as a test: offered when it is today's jump and was not measured the last four weeks.
+    const measure = primer.some((d) => d.id === 'broad_jump') && !(ctx?.tests ?? []).some((t) => t.testId === JUMP && Date.now() - new Date(t.date).getTime() < 28 * 864e5);
+    return (
+      <div className="fade flex flex-1 flex-col">
+        <Dim>Explosivstart{mins ? ` · cirka ${mins} min` : ''}</Dim>
+        <h1 className="mt-1 font-serif text-title">Snabbt först</h1>
+        <Dim className="mt-2 text-[15px] leading-snug">Full kraft i varje rep och vila tills du är pigg igen – sluta innan det blir tungt. Det är snabbheten som tränas, inte konditionen.</Dim>
+        <ol className="mt-4 flex flex-col gap-3">
+          {primer.map((d, k) => (
+            <li key={d.id} className="rounded-2xl px-4 py-3" style={{ background: 'rgb(var(--onpillar) / 0.12)' }}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[17px] font-semibold">{d.name}</span>
+                <button onClick={() => setPrimHelp(primHelp === k ? null : k)} aria-expanded={primHelp === k} className="flex min-h-[36px] shrink-0 items-center gap-1 text-[13px] underline underline-offset-4" style={{ color: ON_DIM }}>
+                  <Info size={14} aria-hidden="true" /> Hur gör man?
+                </button>
+              </div>
+              <div className="text-[14px] leading-snug" style={{ color: ON_DIM }}>{d.cue}</div>
+              {primHelp === k && DRILLS[d.id] && (
+                <div className="mt-2">
+                  <div className="mx-auto w-full max-w-[10rem]"><ExerciseVisual exercise={d.id} anim={DRILLS[d.id].anim} kind="gym" label={d.name} size="sm" /></div>
+                  <ol className="mt-2">{DRILLS[d.id].how.map((t, j) => <li key={j} className="flex gap-3 py-1.5 text-[14px] leading-snug"><span className="num w-4 shrink-0" style={{ color: ON_DIM }}>{j + 1}</span><span>{t}</span></li>)}</ol>
+                </div>
+              )}
+              <div className="mt-2 flex gap-2">
+                {Array.from({ length: d.sets }, (_, j) => {
+                  const on = !!prim[`${k}:${j}`];
+                  return (
+                    <button key={j} aria-pressed={on} onClick={() => setPrim((x) => ({ ...x, [`${k}:${j}`]: !on }))}
+                      className="num flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl text-[15px] font-semibold"
+                      style={on ? { background: ACCENT, color: ON_ACCENT } : { border: '1.5px solid rgb(var(--onpillar) / 0.45)' }}>
+                      {on && <Check size={15} aria-hidden="true" />}{d.reps}{d.sides ? ' / sida' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </li>
+          ))}
+        </ol>
+        {measure && (
+          <label className="mt-3 flex items-center justify-between gap-3 rounded-2xl px-4 py-3" style={{ border: '1.5px solid rgb(var(--onpillar) / 0.35)' }}>
+            <span className="text-[14px] leading-snug">Mät ditt längsta hopp, bästa av tre<span className="block text-[12px]" style={{ color: ON_DIM }}>Valfritt – en gång i månaden visar om du blir mer explosiv.</span></span>
+            <span className="flex items-baseline gap-1.5">
+              <input value={jump} onChange={(e) => setJump(e.target.value)} inputMode="numeric" aria-label="Längsta hoppet i centimeter"
+                className="num h-11 w-20 rounded-xl px-3 text-right text-[18px] font-semibold outline-none" style={{ background: 'rgb(var(--onpillar) / 0.14)', color: ON }} />
+              <span className="text-[14px]" style={{ color: ON_DIM }}>cm</span>
+            </span>
+          </label>
+        )}
+        <div className="mt-auto pt-5">
+          <OnButton onClick={() => primerDone(false)}>Klart – till första övningen</OnButton>
+          <button onClick={() => primerDone(true)} className="mt-2 min-h-[44px] w-full text-center text-[14px] underline underline-offset-4" style={{ color: ON_DIM }}>Hoppa över explosivstarten</button>
+        </div>
+      </div>
+    );
+  }
 
   if (phase === 'check') {
     return (
@@ -560,6 +639,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
             <span className="text-[15px] font-semibold">Uppvärmning först</span>
             <span className="text-[12px]" style={{ color: ON_DIM }}>~1 min vila mellan</span>
           </div>
+          <div className="mt-0.5 text-[13px] leading-snug" style={{ color: ON_DIM }}>Lyft varje uppvärmningsset så snabbt du kan – kontrollerat ner, explosivt upp. Det tränar snabbheten utan extra tid.</div>
           <div className="mt-2 flex gap-2">
             {it.warmup.map((w, k) => {
               const on = !!warm[`${ex}:${k}`];

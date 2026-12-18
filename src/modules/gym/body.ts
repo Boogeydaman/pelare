@@ -9,6 +9,10 @@ import { abcMode, coreBlock, estMax, history, plateauAt, programOf, target } fro
 
 const DAY = 864e5;
 export const WEIGHT = 'bodyweight';
+/** The standing broad jump, cm (best of three) – the explosive start's test. */
+export const JUMP = 'broad_jump';
+/** Your broad jumps, oldest first. */
+export const jumpSeries = (tests: TestResult[]) => tests.filter((x) => x.testId === JUMP).sort((a, b) => a.date.localeCompare(b.date));
 
 /** The mean of your weigh-ins over the 7 days up to `at` (daily weighing evens out water and food). */
 export function weightMean(tests: TestResult[], at: Date): number | null {

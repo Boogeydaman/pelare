@@ -151,8 +151,10 @@ describe('Passbyggaren', () => {
     expect(at('maintain').per.chest).toEqual({ min: 3.5, goal: 5 });
     expect(at('muscle', 60, { musclePriority: { side_delt: 'fokus', biceps: 'underhåll' } }).per.side_delt).toEqual({ min: 10.5, goal: 15.5 });
     expect(at('muscle', 60, { musclePriority: { biceps: 'underhåll' } }).per.biceps).toEqual({ min: 2.5, goal: 4 });
+    // The explosive start's five minutes are not lifting time; without it 45 minutes reach 80 %.
     const short = at('muscle', 45);
-    expect(short.note).toBe('Med 3 pass à 45 min räcker tiden till ungefär 80 % av målet.');
+    expect(short.note).toBe('Med 3 pass à 45 min räcker tiden till ungefär 70 % av målet.');
+    expect(at('muscle', 45, { explosive: false }).note).toBe('Med 3 pass à 45 min räcker tiden till ungefär 80 % av målet.');
     expect(short.per.chest!.goal).toBeLessThan(12);
     expect(at('muscle', 60).note).toBeUndefined();
   });

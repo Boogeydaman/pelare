@@ -58,5 +58,14 @@ const EXTRA: Source[] = [
   { id: 75, year: 2013, level: 'C', cite: 'Dobson m.fl. OARSI: rekommenderade prestationsbaserade tester vid höftartros (30-s chair stand, 40 m fast-paced walk, stair climb, TUG, 6MWT).', url: 'https://pubmed.ncbi.nlm.nih.gov/?term=OARSI+recommended+performance-based+tests+hip+knee+osteoarthritis' },
 ];
 
+// 76–81: the explosive start (checked against PubMed and the journals on 2026-12-18).
+EXTRA.push(
+  { id: 76, year: 2012, level: 'C', cite: 'Reid & Fielding. Skeletal muscle power: a critical determinant of physical functioning in older adults. Exerc Sport Sci Rev. 2012;40(1):4–12 (kraften att ta i snabbt minskar tidigare och snabbare än styrkan; låg sådan kraft gav 2–3 gånger högre risk för rörelsehinder än låg styrka).', url: 'https://pubmed.ncbi.nlm.nih.gov/22016147/' },
+  { id: 77, year: 2022, level: 'A', cite: 'Schumann m.fl. Compatibility of concurrent aerobic and strength training for skeletal muscle size and function: an updated systematic review and meta-analysis. Sports Med. 2022;52:601–612 (43 studier: muskeltillväxt och maxstyrka påverkas inte, explosiv styrka hålls tillbaka – mest i samma pass).', url: 'https://pubmed.ncbi.nlm.nih.gov/34757594/' },
+  { id: 78, year: 2014, level: 'B', cite: 'González-Badillo m.fl. Maximal intended velocity training induces greater gains in bench press performance than deliberately slower half-velocity training. Eur J Sport Sci. 2014;14(8):772–781 (1RM +18 % mot +10 % på sex veckor).', url: 'https://pubmed.ncbi.nlm.nih.gov/24734902/' },
+  { id: 79, year: 2007, level: 'A', cite: 'Markovic. Does plyometric training improve vertical jump height? A meta-analytical review. Br J Sports Med. 2007;41(6):349–355.', url: 'https://pubmed.ncbi.nlm.nih.gov/17347316/' },
+  { id: 80, year: 2016, level: 'A', cite: 'Balsalobre-Fernández m.fl. Effects of strength training on running economy in highly trained runners: a systematic review with meta-analysis of controlled trials. J Strength Cond Res. 2016;30(8):2361–2368 (styrka och hopp 2–3 gånger i veckan i 8–12 veckor).', url: 'https://pubmed.ncbi.nlm.nih.gov/26694507/' },
+  { id: 81, year: 2025, level: 'D', cite: 'Tränare i hybridbodybuilding: passmall med hopp, explosiva lyft, styrka, muskler, rotation och kondition (YouTube, transkript från användaren).' },
+);
 export const SOURCES: Source[] = [...SPEC_SOURCES, ...EXTRA];
 export const SOURCE: Record<number, Source> = Object.fromEntries(SOURCES.map((s) => [s.id, s]));

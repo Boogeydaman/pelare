@@ -7,6 +7,7 @@ import { MODULE_NAME } from '../ui/kit';
 import { ExerciseVisual } from '../ui/ExerciseVisual';
 import { TechniqueVideos } from '../ui/TechniqueVideos';
 import { ABS } from '../../modules/gym/abs';
+import { DRILLS } from '../../modules/gym/primer';
 
 /** How a follow-along ab exercise is done: figure and three steps. */
 export function AbHow({ id }: { id: string }) {
@@ -36,6 +37,12 @@ export function ContentList({ content }: { content: Content }) {
   );
   return (
     <ol>
+      {content.kind === 'strength' && content.primer?.length ? (
+        <li className="border-t border-rule py-4">
+          <span className="block text-[17px] font-medium">Explosivstart{content.primerMin ? ` · cirka ${content.primerMin} min` : ''}</span>
+          <span className="num mt-0.5 block text-[15px] leading-snug text-ink2">{content.primer.map((d) => `${d.name} ${d.sets} × ${d.reps}${d.sides ? ' per sida' : ''}`).join(' · ')}</span>
+        </li>
+      ) : null}
       {content.kind === 'strength' && content.items.map((it, i) => row(i,
         <><span className="num w-5 text-[14px] text-ink2">{i + 1}</span><span>
           <span className="block text-[17px] font-medium">{it.name}</span>
@@ -76,6 +83,12 @@ export function ResultList({ data }: { data?: LogData }) {
   if (data.kind === 'strength') {
     return (
       <ul>
+        {data.primer && (
+          <li className="border-t border-rule py-3">
+            <div className="text-[17px] font-medium">Explosivstart</div>
+            <div className="num text-[15px] text-ink2">{data.primer.done.filter((d) => d.sets).map((d) => `${DRILLS[d.id]?.name ?? d.id} ${d.sets} set`).join('  ·  ') || 'hoppades över'}</div>
+          </li>
+        )}
         {data.exercises.map((e) => (
           <li key={e.id} className="border-t border-rule py-3">
             <div className="text-[17px] font-medium">{e.name}</div>

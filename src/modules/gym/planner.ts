@@ -11,6 +11,7 @@ import { EX, MUSCLES, MUSCLE_NAME, loadUnit, type Exercise, type Muscle, type Ne
 import { PROGRAMS, PROGRAM_BY_ID, type GymProgram, type SessionTemplate, type Slot } from './programs';
 
 import { canDo, equipmentAt } from './equipment';
+import { primerBudget, primerFor, primerSpan } from './primer';
 export { canDo, equipmentAt };
 
 // ---------------------------------------------------------------- Rules used here (see docs/SPEC.md section 6)
@@ -27,7 +28,7 @@ export interface Targets {
   /** Said when the time does not reach the full targets. */
   note?: string;
 }
-type TargetCtx = Pick<ModuleCtx, 'profile' | 'checkin'> & { recentCheckins?: ModuleCtx['recentCheckins'] };
+type TargetCtx = Pick<ModuleCtx, 'profile' | 'checkin'> & { recentCheckins?: ModuleCtx['recentCheckins']; now?: Date };
 
 /** The time you usually have for a session: the median of recent check-ins, today's included. */
 export function usualMinutes(ctx: TargetCtx): number {
@@ -46,7 +47,8 @@ const half = (x: number) => Math.round(x * 2) / 2;
 export function muscleTargets(ctx: TargetCtx): Targets {
   const days = gymDaysOf(ctx.profile);
   const minutes = usualMinutes(ctx);
-  const budget = days * Math.floor(Math.max(0, minutes - 5) * 60 / SEC_PER_SET);
+  // The explosive start's minutes are not lifting time.
+  const budget = days * Math.floor(Math.max(0, minutes - 5 - primerBudget(ctx.profile, minutes, ctx.now ?? new Date())) * 60 / SEC_PER_SET);
   const share = Math.min(1, budget / REFERENCE_SETS);
   const g = GOAL_SCALE[ctx.profile.goals.gym] ?? 1;
   const per: Targets['per'] = {};
@@ -504,7 +506,9 @@ export function timeModel(logs: SessionLog[]): TimeModel {
       if (plan && plan > 0) { const r = ratio.get(a.e.id) ?? []; if (r.length < 10) ratio.set(a.e.id, [...r, gap / plan]); }
     }
     const span = (sets[sets.length - 1].st.t1! - sets[0].st.t0!) / 60000;
-    if (over.length < 10 && l.minutes > span) over.push(l.minutes - span);
+    // The explosive start comes before the first set: its own minutes are not overhead.
+    const around = l.minutes - primerSpan(l);
+    if (over.length < 10 && around > span) over.push(around - span);
   }
   const enough = <T,>(a: T[] | undefined) => !!a && a.length >= 5;
   return {
@@ -672,6 +676,8 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   // lift keeps its rest when the goal is strength), (3) opposite-muscle supersets – about the same result in
   // far less time [11]; only then (4) fewer sets on the last exercises and (5) fewer exercises.
   const limit = opts.minutes ?? ctx.checkin.minutes;
+  // The explosive start first: its minutes are part of the session, the lifting fits in the rest.
+  const prim = primerFor(ctx, tpl.type, limit, { deload, comeback: gymGap >= 10 });
   const special = tpl.type.startsWith('hip') || tpl.type.startsWith('core') || items.some((i) => i.unit === 'sek' && i.restSec < 60);
   // Krav 5: supersets from the start – opposite muscles back to back, the longer rest after the pair. The
   // first heavy leg lift and timed exercises go alone (and the main lift when the goal is strength).
@@ -683,7 +689,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const listed = [...byNumber.values()].filter((g): g is [number, number] => g.length === 2 && canPair(items[g[0]], items[g[1]]) && pairable(g[0]) && pairable(g[1]));
   let pairs: [number, number][] = special ? [] : opts.pairs ?? (abc ? listed : supersetPairs(items, items.map((_, k) => k).filter(pairable)));
   const tm = timeModel(ctx.logs.slice(0, 30));
-  const est = () => estimateMinutes(items, pairs, tm);
+  const est = () => estimateMinutes(items, pairs, tm) + prim.minutes;
   const fitted: string[] = [];
   if (est() > limit) for (const it of items) if (it.restMin !== undefined) it.restSec = it.restMin;
   if (est() > limit && !special) {
@@ -756,6 +762,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     ...fitted,
     ...(low.length ? [`${low.map((m) => `${MUSCLE_NAME[m]} ${fmtKg(week[m])} av ${fmtKg(aimOf(T, m))}`).join(', ')} set de senaste sju dagarna.`] : []),
     ...progress,
+    ...(prim.reason ? [prim.reason] : []),
     ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och de senaste sju dagarnas set ligger efter målet.`] : []),
     ...moved,
     ...finish,
@@ -769,9 +776,9 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   return {
     id: `gym:${tpl.type}`, module: 'gym', type: tpl.type, title: tpl.title + (swapped.length ? (place === 'travel' ? ' utan utrustning' : place === 'home' ? ' hemma' : '') : ''),
     minutes: est(), effort: 'hårt',
-    summary: `${items.length} övningar · ${items.reduce((a, i) => a + i.sets, 0)} set${pairs.length ? ` · ${pairs.length} superset` : ''}`,
+    summary: `${prim.items.length ? 'Hopp + ' : ''}${items.length} övningar · ${items.reduce((a, i) => a + i.sets, 0)} set${pairs.length ? ` · ${pairs.length} superset` : ''}`,
     reasons: reasons.map((text) => ({ text })),
-    content: { kind: 'strength', items, ...(pairs.length ? { pairs } : {}) },
+    content: { kind: 'strength', items, ...(pairs.length ? { pairs } : {}), ...(prim.items.length ? { primer: prim.items, primerMin: prim.minutes } : {}) },
     penalty: tired.length >= 2 ? 0.6 : 0,
   };
 }

@@ -470,6 +470,10 @@ ANIMS.pallof = { cable: (p) => [p.S[0] + 34, p.S[1] + 12], frames: [
   stand({ arms: [[60, 200]] }),
   stand({ arms: [[2, 0]] }),
 ] };
+ANIMS.chop = { view: 'front', cable: (p) => [p.S[0] + 40, p.S[1] - 34], ms: 1300, hold: 0.25, frames: [
+  fstand({ torso: -84, arms: [[-48, -42], [-38, -34]] }),
+  fstand({ torso: -97, legs: [[84, 92], [104, 84]], arms: [[146, 146], [136, 136]] }),
+] };
 ANIMS.bird_dog = { anchor: 'K', ms: 1500, hold: 0.4, frames: [
   { torso: -10, legs: [[90, 180], [92, 180]], arms: [[90, 90], [88, 90]] },
   { torso: -8, head: -5, legs: [[90, 180], [178, 180]], arms: [[-8, -8], [88, 90]] },
@@ -528,3 +532,28 @@ ANIMS.climber = { anchor: null, ms: 900, frames: [
   { x: 62, torso: -8, head: -5, legs: [[70, 160], [175, 175]], arms: [[90, 0]] },
 ] };
 ANIMS.bicycle = { ms: 1200, frames: [lie({ torso: 204, head: 214, legs: [[-60, 30], [-8, -8]], arms: [[-20, 200]] }), lie({ torso: 204, head: 214, legs: [[-8, -8], [-60, 30]], arms: [[-20, 200]] })] };
+
+// ======================================================== Explosive start (jumps with full intent)
+ANIMS.pogo = { ms: 300, hold: 0.05, frames: [
+  stand({ legs: [[86, 96]], arms: [[105, 30]], feet: [50, 50] }),
+  stand({ legs: [[90, 90]], arms: [[100, 40]], feet: [78, 78], lift: 9 }),
+] };
+ANIMS.jump = { ms: 520, hold: 0.15, frames: [
+  stand({ arms: [[92, 90]], feet: [0, 0] }),
+  stand({ torso: -62, legs: [[48, 122]], arms: [[140, 125]], feet: [0, 0] }),
+  stand({ torso: -88, legs: [[92, 92]], arms: [[-28, -22]], feet: [78, 78], lift: 9 }),
+] };
+ANIMS.broad_jump = { loop: true, reset: true, anchor: null, ms: 650, hold: 0.2, frames: [
+  { x: 30, torso: -58, legs: [[46, 124]], arms: [[140, 128]], feet: [0] },
+  { x: 54, torso: -40, head: -50, legs: [[40, 140]], arms: [[-20, -10]], feet: [70], lift: 18 },
+  { x: 78, torso: -60, legs: [[46, 124]], arms: [[20, 40]], feet: [0] },
+] };
+ANIMS.skater = { view: 'front', anchor: null, ms: 560, hold: 0.25, frames: [
+  { x: 40, torso: -96, legs: [[100, 86], [62, 124]], arms: [[150, 120], [40, 70]] },
+  { x: 60, torso: -90, legs: [[96, 90], [84, 90]], arms: [[160, 170], [20, 10]], lift: 10 },
+  { x: 80, torso: -84, legs: [[118, 56], [80, 94]], arms: [[140, 110], [30, 60]] },
+] };
+ANIMS.plyo_pushup = { anchor: 'W', ms: 420, hold: 0.1, frames: [
+  { torso: -3, head: -2, legs: [[177, 177]], arms: [[150, 35]] },
+  { torso: -14, head: -8, legs: [[174, 174]], arms: [[96, 92]], lift: 7 },
+] };
