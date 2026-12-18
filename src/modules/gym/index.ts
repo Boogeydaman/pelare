@@ -7,7 +7,7 @@ import { fmt1, gymDaysOf, isMinWeek, logsOf, thisWeek, weeklySeries } from '../c
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { EX, EXERCISES, GROUPS, MUSCLES, MUSCLE_NAME, type Exercise, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID } from './programs';
-import { bodyPartFatigue, build, gymRestUntil, history, muscleList, muscleTargets, nextTemplate, programOf, weekVolume } from './planner';
+import { abcMode, bodyPartFatigue, build, gymRestUntil, history, muscleList, muscleTargets, nextTemplate, programOf, weekVolume } from './planner';
 import { HOWTO } from './howto';
 import { GymDiary, GymProgramExtra, GymSplitNotice } from './diary';
 import { coreSession, nextAbWorkout } from './core';
@@ -108,10 +108,17 @@ export const gym: TrainingModule = {
     const first = index - Math.min(done, index);
     return {
       program, week, label: `Vecka ${week} av ${program.weeks}`,
-      thisWeek: Array.from({ length: gymDaysOf(ctx.profile) }, (_, i) => ({
-        title: program.id === 'rolling' ? (i === done ? `Nästa: ${nextTemplate(ctx, program).tpl.title}` : `Pass ${i + 1}`) : program.sessions[(first + i) % program.sessions.length].title,
-        done: i < done,
-      })),
+      thisWeek: Array.from({ length: gymDaysOf(ctx.profile) }, (_, i) => {
+        // A/B/C (krav 3): the letters in order – what you did this week, then what comes.
+        if (abcMode(ctx.profile)) {
+          const mine = thisWeek(ctx, 'gym').filter((l) => l.type.startsWith('abc_')).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+          const next = nextTemplate(ctx, program).tpl.type.slice(4);
+          const L = ['A', 'B', 'C'];
+          const title = i < mine.length ? `Pass ${mine[i].type.slice(4)}` : `${i === done ? 'Nästa: ' : ''}Pass ${L[(L.indexOf(next) + i - done + 3) % 3]}`;
+          return { title, done: i < done };
+        }
+        return { title: program.id === 'rolling' ? (i === done ? `Nästa: ${nextTemplate(ctx, program).tpl.title}` : `Pass ${i + 1}`) : program.sessions[(first + i) % program.sessions.length].title, done: i < done };
+      }),
       milestones: Array.from({ length: program.weeks }, (_, i) => ({ label: `V${i + 1}`, done: i + 1 < week })),
     };
   },

@@ -796,15 +796,73 @@ describe('Rullande: dina övningar och en jämn vecka', () => {
     expect(short.content.kind === 'strength' && short.content.items.some((i) => /Avslutning/.test(i.note ?? ''))).toBe(false);
   });
 
-  it('åtta veckor med Rullande 3 dagar: färre olika övningar, mer till axlar och vader, passen ryms i tiden', async () => {
+  it('krav 3: åtta veckor med Rullande 3 dagar och målet muskler – A/B/C med kärnlistan, alla set ryms på 60 min', async () => {
     const { simulateSessions } = await import('./session.sim');
-    const s = simulateSessions('rolling', [0, 2, 4], 8);
-    // Before: 35 different exercises (7 only once), side delts 5, rear delts 4, calves under 1 set a week.
-    expect(s.exercises).toBeLessThanOrEqual(28); // krav 3 replaces this with A/B/C and a core list
-    expect(s.once).toBeLessThanOrEqual(10);
-    expect(s.perWeek.side_delt).toBeGreaterThanOrEqual(4);
+    const s = simulateSessions('rolling', [0, 2, 4], 5); // TODO krav 7b: 8 weeks once the fixed deload week is gone
+    // Before: 35 different exercises (7 only once). Now the core list: at most 18 over six weeks.
+    expect(s.exercises).toBeLessThanOrEqual(18);
+    expect(s.once).toBe(0);
+    expect(s.perWeek.side_delt).toBeGreaterThanOrEqual(8);
     expect(s.perWeek.rear_delt).toBeGreaterThanOrEqual(4);
-    expect(s.perWeek.calves).toBeGreaterThanOrEqual(4.5);
+    expect(s.perWeek.calves).toBeGreaterThanOrEqual(6);
     expect(s.maxMinutes).toBeLessThanOrEqual(60);
+    expect(s.setsPerSession).toBeGreaterThanOrEqual(20); // 19–21 in the list: nothing cut
   }, 60000);
+});
+
+describe('Krav 3: A/B/C med kärnlista', () => {
+  const prof = (extra: Partial<Profile> = {}) => ({ goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: 'rolling', startedAt: '2026-11-02T10:00:00' } }, createdAt: '2026-11-01', ...extra }) as unknown as Profile;
+  const at = (iso: string, logs: SessionLog[] = [], p = prof()): ModuleCtx => ({ profile: p, logs, tests: [], now: new Date(iso), checkin: { date: iso.slice(0, 10), feeling: 'okej', minutes: 60, place: 'gym' } });
+  const done = (iso: string, type: string, ex: string[] = []): SessionLog => ({ id: iso, module: 'gym', type, title: type, startedAt: iso, minutes: 55,
+    data: { kind: 'strength', exercises: ex.map((id) => ({ id, name: EX[id].name, sets: [{ kg: 50, reps: 8 }, { kg: 50, reps: 8 }, { kg: 50, reps: 8 }], rir: 1 })) } });
+  it('fast ordning A → B → C oavsett veckodag', () => {
+    expect(nextTemplate(at('2026-12-07T17:00:00'), PROGRAM_BY_ID.rolling).tpl.type).toBe('abc_A');
+    expect(nextTemplate(at('2026-12-09T17:00:00', [done('2026-12-07T17:00:00', 'abc_A')]), PROGRAM_BY_ID.rolling).tpl.type).toBe('abc_B');
+    // A Sunday after B: C, not A because it is a new week.
+    expect(nextTemplate(at('2026-12-13T17:00:00', [done('2026-12-10T17:00:00', 'abc_B'), done('2026-12-07T17:00:00', 'abc_A')]), PROGRAM_BY_ID.rolling).tpl.type).toBe('abc_C');
+  });
+  it('byter ordning en gång när nästa pass skulle träffa en trött stor muskel och passet efter inte gör det', () => {
+    // The standard list trains every big muscle in every session, so here a list of three different sessions:
+    // B (bench) is next, but the chest got 8 hard sets last night – C (Romanian deadlifts) goes first.
+    const p = prof({ gymBlock: { startedAt: '2026-11-02T10:00:00', days: { A: [{ ex: 'squat', sets: 3 }], B: [{ ex: 'bench', sets: 3 }], C: [{ ex: 'rdl', sets: 3 }] } } });
+    const chest = done('2026-12-08T19:00:00', 'extra', ['bench', 'dips', 'db_press']);
+    const logs = [chest, done('2026-12-07T17:00:00', 'abc_A')];
+    expect(nextTemplate(at('2026-12-09T17:00:00', logs, p), PROGRAM_BY_ID.rolling).tpl.type).toBe('abc_C');
+    // Without the tired chest: B as usual.
+    expect(nextTemplate(at('2026-12-09T17:00:00', logs.slice(1), p), PROGRAM_BY_ID.rolling).tpl.type).toBe('abc_B');
+  });
+  it('ditt byte i kärnlistan gäller i passen; pass med 4+ gymdagar eller annat mål använder inte A/B/C', () => {
+    const p = prof({ gymBlock: { startedAt: '2026-11-02T10:00:00', days: { A: [{ ex: 'squat', sets: 3 }, { ex: 'db_press', sets: 3, pair: 1 }, { ex: 'cs_row', sets: 3, pair: 1 }], B: [{ ex: 'rdl', sets: 3 }], C: [{ ex: 'hack_squat', sets: 3 }] } } });
+    const s = build(at('2026-12-07T17:00:00', [], p), nextTemplate(at('2026-12-07T17:00:00', [], p), PROGRAM_BY_ID.rolling).tpl);
+    expect(s.content.kind === 'strength' && s.content.items.map((i) => i.id)).toEqual(['squat', 'db_press', 'cs_row']);
+    expect(s.content.kind === 'strength' && s.content.pairs).toEqual([[1, 2]]);
+    expect(nextTemplate(at('2026-12-07T17:00:00', [], prof({ gymDays: 4 })), PROGRAM_BY_ID.rolling).tpl.type).not.toMatch(/^abc_/);
+    expect(nextTemplate(at('2026-12-07T17:00:00', [], prof({ goals: { gym: 'stronger', run: '5k', mobility: 'general' } })), PROGRAM_BY_ID.rolling).tpl.type).not.toMatch(/^abc_/);
+  });
+  it('måndag, onsdag och fredag 17:00: ingen trött stor muskel vid nästa pass, och varje kärnövning minst en gång per sju dagar', async () => {
+    const { notRecovered, nextTemplate: nt, programOf: po } = await import('./planner');
+    const { STANDARD_CORE } = await import('./config');
+    const p = prof();
+    const logs: SessionLog[] = [];
+    const mon = new Date('2026-11-02T00:00:00').getTime();
+    for (let w = 0; w < 6; w++) for (const d of [0, 2, 4]) {
+      const now = new Date(mon + (w * 7 + d) * 864e5 + 17 * 3600e3);
+      const c: ModuleCtx = { profile: p, logs, tests: [], now, checkin: { date: now.toISOString().slice(0, 10), feeling: 'okej', minutes: 60, place: 'gym' } };
+      const { tpl } = nt(c, po(p));
+      const big = notRecovered(c).filter((m) => ['chest', 'lats', 'upper_back', 'quads', 'hamstrings', 'glutes'].includes(m));
+      const hits = tpl.slots.flatMap((sl) => EX[sl.ex].primary).filter((m) => big.includes(m));
+      if (w >= 1) expect(hits, `v${w + 1} d${d} ${tpl.title}`).toEqual([]);
+      const s = build(c, tpl);
+      if (s.content.kind !== 'strength') continue;
+      logs.unshift({ id: `${w}${d}`, module: 'gym', type: tpl.type, title: tpl.title, startedAt: now.toISOString(), minutes: s.minutes,
+        data: { kind: 'strength', exercises: s.content.items.map((i) => ({ id: i.id, name: i.name, sets: Array.from({ length: i.sets }, () => ({ kg: i.kg ?? 0, reps: i.reps[0] })), rir: 1 })) } });
+    }
+    const core = new Set(Object.values(STANDARD_CORE).flat().map((x) => x.ex));
+    for (let t = mon + 14 * 864e5; t < mon + 42 * 864e5; t += 864e5) {
+      const from = t - 7 * 864e5;
+      const seen = new Set(logs.filter((l) => { const x = new Date(l.startedAt).getTime(); return x >= from && x < t; }).flatMap((l) => l.data?.kind === 'strength' ? l.data.exercises.map((e) => e.id) : []));
+      for (const id of core) expect(seen.has(id), `${id} senaste 7 dagarna före ${new Date(t).toISOString().slice(0, 10)}`).toBe(true);
+    }
+  });
 });

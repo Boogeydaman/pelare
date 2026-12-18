@@ -1,8 +1,8 @@
 // Gym planner: picks exercises for the place, sets loads with double progression,
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
-import type { ExerciseResult, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
-import { type Priority, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
+import type { ExerciseResult, GymBlock, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
+import { type CoreDay, type Priority, BLOCK_WEEKS, CORE_DAYS, STANDARD_CORE, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
 import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
@@ -443,6 +443,7 @@ export function nextTemplate(ctx: ModuleCtx, program: GymProgram): { tpl: Sessio
     const k = last ? (min.findIndex((t) => t.type === last.type) + 1) % min.length : 0;
     return { tpl: min[k], index: k };
   }
+  if (program.id === 'rolling' && abcMode(ctx.profile)) return abcNext(ctx);
   if (program.id === 'rolling') return gymToday(ctx) ? rollingNext({ ...ctx, now: trainingTime(ctx, ctx.now) }, program) : rollingAhead(ctx, program);
   if (program.id === 'hip_rehab') return hipTemplate(ctx);
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? 0);
@@ -548,9 +549,11 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   // Rolling: your own exercises per role, so the same lifts come back and can progress.
   const rolling = programOf(ctx.profile).id === 'rolling' && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core');
+  // Krav 3: A/B/C runs your core list as it is – no swaps per role, no moving sets, finishers only from the list.
+  const abc = tpl.type.startsWith('abc_');
   const special0 = tpl.type.startsWith('hip') || tpl.type.startsWith('core');
   const yours = special0 ? null : exerciseBank(ctx.logs, ctx.now, eq);
-  const bank = rolling ? yours : null;
+  const bank = rolling && !abc ? yours : null;
   const resolved = tpl.slots.map((slot) => ({ slot, base: resolve(slot.ex, eq) })).filter((r): r is { slot: Slot; base: Exercise } => !!r.base);
   const own: string[] = [];
   const taken = new Set<string>();
@@ -640,7 +643,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
   // Rolling: isolation sets on muscles that already have their week go to muscles that lag behind.
-  const moved = rolling && !deload ? rebalance(ctx, items, eq, bank!) : [];
+  const moved = rolling && !abc && !deload ? rebalance(ctx, items, eq, bank!) : [];
 
   // Not enough time: (1) rests to the lower end of their range, (2) shorter still, down to the floor (the main
   // lift keeps its rest when the goal is strength), (3) opposite-muscle supersets – about the same result in
@@ -651,7 +654,11 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   // first heavy leg lift and timed exercises go alone (and the main lift when the goal is strength).
   const firstHeavy = items.findIndex((i) => HEAVY_LOWER.has(i.id));
   const pairable = (k: number) => k !== firstHeavy && items[k].unit !== 'sek' && !(k === 0 && ctx.profile.goals.gym === 'stronger');
-  let pairs: [number, number][] = special ? [] : opts.pairs ?? supersetPairs(items, items.map((_, k) => k).filter(pairable));
+  // A/B/C: the core list's own pairs (same number), when both exercises are there and go together.
+  const byNumber = new Map<number, number[]>();
+  resolved.forEach((r, k) => { if (r.slot.pair !== undefined && items[k]) byNumber.set(r.slot.pair, [...(byNumber.get(r.slot.pair) ?? []), k]); });
+  const listed = [...byNumber.values()].filter((g): g is [number, number] => g.length === 2 && canPair(items[g[0]], items[g[1]]) && pairable(g[0]) && pairable(g[1]));
+  let pairs: [number, number][] = special ? [] : opts.pairs ?? (abc ? listed : supersetPairs(items, items.map((_, k) => k).filter(pairable)));
   const tm = timeModel(ctx.logs.slice(0, 30));
   const est = () => estimateMinutes(items, pairs, tm);
   const fitted: string[] = [];
@@ -691,7 +698,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     return false;
   };
   const finish = yours && !deload && !fitted.length && fresh && gymGap < 10 && !isMinWeek(ctx.profile, ctx.now) && programOf(ctx.profile).id !== 'minimal'
-    ? finishers(ctx, items, eq, yours, roomFor) : [];
+    ? finishers(ctx, items, eq, yours, roomFor, abc ? coreIds(ctx.profile) : undefined) : [];
   if (finish.length && lowRest) finish.push('Vilan ligger i nedre delen av sitt spann i dag för att avslutningen ska få plats – fler set ger mer än några sekunders längre vila.');
 
   const week = weekVolume(ctx);
@@ -842,6 +849,41 @@ function nextGymDay(ctx: ModuleCtx, now: Date): Date {
     if (plannedFor(day)?.includes('gym')) return day;
   }
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, h);
+}
+
+// ---------------------------------------------------------------- Krav 3: A/B/C with a core list
+
+/** Rullande with 2–3 gym days and the goal "Bygga muskler": a fixed A/B/C rotation over a core list. */
+export const abcMode = (profile: Profile) => programOf(profile).id === 'rolling' && profile.goals.gym === 'muscle' && [2, 3].includes(gymDaysOf(profile));
+/** Your core list this block – the standard list until you change it. */
+export function coreBlock(profile: Profile): GymBlock {
+  return profile.gymBlock ?? { startedAt: profile.enrollments.gym?.startedAt ?? profile.createdAt, days: STANDARD_CORE };
+}
+/** The block's week, 1 = the first. A block is BLOCK_WEEKS weeks; after that a new one is suggested. */
+export const blockWeek = (profile: Profile, now: Date) => Math.floor((now.getTime() - new Date(coreBlock(profile).startedAt).getTime()) / (7 * 864e5)) + 1;
+export const blockOver = (profile: Profile, now: Date) => blockWeek(profile, now) > BLOCK_WEEKS;
+export function abcTemplate(profile: Profile, d: CoreDay): SessionTemplate {
+  return { type: `abc_${d}`, title: `Pass ${d}`, slots: coreBlock(profile).days[d].map((x) => ({ ex: x.ex, sets: x.sets, pair: x.pair })) };
+}
+/** Big muscles the session trains (2+ sets as a main muscle) that are tired at a moment. */
+function tiredIn(tpl: SessionTemplate, logs: SessionLog[], at: Date): Muscle[] {
+  const f = fatigue(logs, at);
+  const hit = new Map<Muscle, number>();
+  for (const sl of tpl.slots) for (const m of EX[sl.ex]?.primary ?? []) if (BIG_MUSCLES.includes(m)) hit.set(m, (hit.get(m) ?? 0) + sl.sets);
+  return [...hit.entries()].filter(([m, n]) => n >= 2 && f[m] > TIRED_AT).map(([m]) => m);
+}
+/**
+ * The next A/B/C session: the one done longest ago, so the order stays A → B → C whatever the weekday. Once:
+ * when it would hit a tired big muscle at the time you train and the one after would not, the two swap.
+ */
+export function abcNext(ctx: ModuleCtx): { tpl: SessionTemplate; index: number; swapped?: boolean } {
+  const done = ctx.logs.filter((l) => l.module === 'gym' && l.type.startsWith('abc_') && new Date(l.startedAt) < ctx.now).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  const ago = (d: CoreDay) => { const k = done.findIndex((l) => l.type === `abc_${d}`); return k === -1 ? 1e6 : k; };
+  const order = [...CORE_DAYS].sort((a, b) => ago(b) - ago(a) || CORE_DAYS.indexOf(a) - CORE_DAYS.indexOf(b));
+  const at = gymToday(ctx) ? trainingTime(ctx, ctx.now) : nextGymDay(ctx, ctx.now);
+  const [first, second] = order.map((d) => abcTemplate(ctx.profile, d));
+  if (tiredIn(first, ctx.logs, at).length && !tiredIn(second, ctx.logs, at).length) return { tpl: second, index: done.length, swapped: true };
+  return { tpl: first, index: done.length };
 }
 
 /** The three movement families – each should come twice a week (strength.frequency). */
@@ -1179,16 +1221,17 @@ export function suggestOrder(logs: SessionLog[], core: Set<string> = new Set()):
   return (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 }
 /** Krav 3: the exercises on your core list this block. */
-export const coreIds = (profile: Profile) => new Set(Object.values(profile.gymBlock?.days ?? {}).flat().map((x) => x.ex));
+export const coreIds = (profile: Profile) => (abcMode(profile) ? new Set(Object.values(coreBlock(profile).days).flat().map((x) => x.ex)) : new Set<string>());
 /** Krav 8: strength and conditioning exercises are never suggested on their own when the goal is muscle. */
 export const suggestable = (ex: Exercise, profile: Profile) => !(profile.goals.gym === 'muscle' && STRENGTH_TAG.has(ex.id));
 
 /** An isolation exercise for a muscle: one of yours for it first, else one from the programmes you can do here. */
-function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, logs: SessionLog[], skip: Set<string>, profile?: Profile): Exercise | null {
-  const mine = [...bank.entries()].filter(([r]) => r.split(':')[1].startsWith('i') && r.split(':')[0].split('+')[0] === m).flatMap(([, ids]) => ids).find((id) => !skip.has(id) && EX[id].unit !== 'sek');
+function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, logs: SessionLog[], skip: Set<string>, profile?: Profile, only?: Set<string>): Exercise | null {
+  const ok = (id: string) => !only || only.has(id);
+  const mine = [...bank.entries()].filter(([r]) => r.split(':')[1].startsWith('i') && r.split(':')[0].split('+')[0] === m).flatMap(([, ids]) => ids).find((id) => !skip.has(id) && EX[id].unit !== 'sek' && ok(id));
   if (mine) return EX[mine];
-  const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((x) => x.slots.map((y) => y.ex))))]
-    .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && !ex.compound && ex.primary[0] === m && canDo(ex, eq) && ex.unit !== 'sek' && !skip.has(ex.id) && (!profile || suggestable(ex, profile)));
+  const pool = [...new Set([...(only ?? []), ...PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((x) => x.slots.map((y) => y.ex)))])]
+    .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && ok(ex.id) && !ex.compound && ex.primary[0] === m && canDo(ex, eq) && ex.unit !== 'sek' && !skip.has(ex.id) && (!profile || suggestable(ex, profile)));
   return pool.sort(suggestOrder(logs))[0] ?? null;
 }
 
@@ -1233,7 +1276,7 @@ function rebalance(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
  * stands: 3 sets, else 2, else none – the main session is never cut for them. Weekly sets per muscle
  * drive growth (Schoenfeld 2017 [2]).
  */
-function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: Map<string, string[]>, fits: () => boolean): string[] {
+function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: Map<string, string[]>, fits: () => boolean, only?: Set<string>): string[] {
   const T = muscleTargets(ctx);
   const goal = (m: Muscle) => aimOf(T, m);
   const W = (m: Muscle) => weightOf(ctx.profile, m);
@@ -1246,7 +1289,7 @@ function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
   const added: string[] = [];
   for (const m of want) {
     if (added.length >= 2) break;
-    const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)), ctx.profile);
+    const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)), ctx.profile, only);
     if (!n || n.primary.some((x) => inSession.has(x))) continue;
     const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
     const it = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: Math.min(3, Math.floor(goal(m) - recent[m] - sess(m))) }, lastDone(ctx.logs, n.id), o);

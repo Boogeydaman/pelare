@@ -7,13 +7,15 @@ import { useCtx } from '../../core/ctx';
 import { saveProfile } from '../../core/db';
 import { PROGRAM_BY_ID } from './programs';
 import { MusclePriority } from './priority';
+import { CoreList } from './coreList';
 import { fmtDate } from '../../core/format';
 import { Empty, Section } from '../../shared/layout/page';
 import { color } from '../../shared/ui/kit';
 import { gymDaysOf, runsPerWeekOf, thisWeek } from '../common';
 import type { ModuleCtx } from '../types';
 import { EX, MUSCLES, MUSCLE_NAME, loadUnit } from './exercises';
-import { e1rm, equipmentAt, history, muscleTargets, nextTemplate, notRecovered, programOf, target, weekVolume } from './planner';
+import { abcMode, blockWeek, e1rm, equipmentAt, history, muscleTargets, nextTemplate, notRecovered, programOf, target, weekVolume } from './planner';
+import { BLOCK_WEEKS } from './config';
 
 const kgText = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
@@ -105,7 +107,9 @@ export function WeekExplain({ ctx }: { ctx: ModuleCtx }) {
   const eq = equipmentAt(ctx.profile, ctx.checkin.place);
   const place = ctx.checkin.place === 'gym' ? 'på gymmet' : ctx.checkin.place === 'home' ? 'hemma' : 'på resa (utan redskap)';
   const lines: [string, string][] = [
-    ['Program', program.id === 'rolling'
+    ['Program', abcMode(ctx.profile)
+      ? `Rullande med ${days} gympass och målet att bygga muskler: tre pass, A, B och C, i fast ordning oavsett veckodag – med samma kärnlista på 17 övningar i ett block på ${BLOCK_WEEKS} veckor (nu vecka ${blockWeek(ctx.profile, ctx.now)}), så att varje övning kommer tillbaka och kan öka. Om nästa pass skulle träffa en trött stor muskel och passet efter inte gör det byter de plats en gång. Nästa: ${next.title}.`
+      : program.id === 'rolling'
       ? `Rullande: av alla ${program.sessions.length} gympass väljs det som fyller veckans luckor bäst – muskler under veckomålet räknas upp, trötta muskler och pass du nyss kört räknas ner. Nästa: ${next.title}.`
       : `${program.name}: passen roterar i ordning (${program.sessions.map((s) => s.title).join(' → ')}). Nästa: ${next.title}.`],
     ['Antal pass', `${days} gympass i veckan (ditt val), ${done} gjorda. Löpningen har ${runsPerWeekOf(ctx.profile)} pass, så veckan blir ${days + runsPerWeekOf(ctx.profile)} pass totalt.`],
@@ -141,7 +145,7 @@ export function WeekExplain({ ctx }: { ctx: ModuleCtx }) {
 /** On the gym program page. */
 export function GymProgramExtra() {
   const ctx = useCtx();
-  return ctx ? <><GymSplitNotice /><WeekExplain ctx={ctx} /><MusclePriority /></> : null;
+  return ctx ? <><GymSplitNotice /><WeekExplain ctx={ctx} /><CoreList /><MusclePriority /></> : null;
 }
 
 /**

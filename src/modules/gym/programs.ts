@@ -13,6 +13,7 @@ export interface Slot {
   /** Load as a share of max: of the estimated 1RM, or of a training max (90 % of it). Overrides the RIR rule. */
   pct?: { of: number; base: '1rm' | 'tm' };
   rir?: number; // reps in reserve the slot aims for (default 2)
+  pair?: number; // krav 3/5: same number = superset
 }
 
 export interface SessionTemplate { type: string; title: string; slots: Slot[] }
@@ -156,7 +157,7 @@ export const PROGRAMS: GymProgram[] = [
   },
   {
     id: 'rolling', name: 'Rullande: alla gympass', place: 'gym', weeks: 12, perWeek: 3,
-    description: 'Alla gympass i appen i en rullande blandning. Varje gång väljs det pass som tränar det som fått minst den här veckan, och som inte belastar muskler som fortfarande är trötta. Lika många pass i veckan som du har valt.',
+    description: 'Med 2–3 gympass i veckan och målet att bygga muskler: tre helkroppspass, A, B och C, i fast ordning med samma kärnlista på 17 övningar i block om tio veckor – supersets från start och varje muskel inom sitt mål. Med fler pass eller ett annat mål: alla gympass i appen i en rullande blandning, där varje gång det pass väljs som fyller de senaste sju dagarnas luckor och inte belastar trötta muskler.',
     source: 'Alla gymprogram ovan. Valet: veckovolym per muskel [2] och 48–72 timmars återhämtning [1].',
     sessions: [],
   },
