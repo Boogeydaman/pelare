@@ -4,7 +4,7 @@ import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import type { ExerciseResult, GymBlock, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
 import { type CoreDay, type Priority, BLOCK_WEEKS, CORE_DAYS, STANDARD_CORE, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
-import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
+import { gymDaysOf, isMinWeek, pausedWeeks, weekKey } from '../common';
 import { plannedFor } from '../../core/plan';
 import { hipTemplate } from './hip';
 import { EX, MUSCLES, MUSCLE_NAME, loadUnit, type Exercise, type Muscle, type Need } from './exercises';
@@ -213,7 +213,7 @@ export function adjustKg(kg: number, repsDone: number, left: number, targetReps:
 }
 
 /** Krav 7: a plateau – the estimated max has not risen more than 1 % three sessions in a row. */
-function plateauAt(hist: Done[]): boolean {
+export function plateauAt(hist: Done[]): boolean {
   if (hist.length < 4) return false;
   const e = hist.slice(0, 4).map((h) => estMax(h.result));
   return e[0] > 0 && e[0] <= e[1] * 1.01 && e[1] <= e[2] * 1.01 && e[2] <= e[3] * 1.01;
@@ -531,13 +531,13 @@ function restFloor(it: StrengthItem): number {
  * 3–4 reps in reserve – so tiredness can clear and the next block starts fresh (H; common practice in
  * block programmes, e.g. Nippard and Israetel). Not for the hip rehab, which has its own phases.
  */
-export const DELOAD_EVERY = 6;
 export function deloadWeek(ctx: ModuleCtx): { week: number; on: boolean } {
   const id = ctx.profile.enrollments.gym?.programId;
   const started = new Date(ctx.profile.enrollments.gym?.startedAt ?? ctx.now);
   // Minimum weeks pause the programme: they are not counted, and a minimum week is never a deload.
   const week = Math.max(1, Math.floor((weekStart(ctx.now).getTime() - weekStart(started).getTime()) / (7 * 864e5)) + 1 - pausedWeeks(ctx.profile, started, ctx.now));
-  return { week, on: id !== 'hip_rehab' && week % DELOAD_EVERY === 0 && !isMinWeek(ctx.profile, ctx.now) };
+  // Krav 7b: a deload week only when you took the suggestion (signals, or twelve weeks as a reserve).
+  return { week, on: id !== 'hip_rehab' && ctx.profile.deload?.week === weekKey(ctx.now) && !isMinWeek(ctx.profile, ctx.now) };
 }
 
 export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: number; reasons?: string[]; pairs?: [number, number][] } = {}): PlannedSession {
@@ -728,7 +728,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const tired = notRecovered(ctx).filter((m) => hit.includes(m));
 
   const reasons = [
-    ...(deload ? [`Deloadvecka (vecka ${deloadWeek(ctx).week}): halva seten, samma vikt och 3–4 reps kvar. Tröttheten hinner släppa – nästa vecka är du starkare.`] : []),
+    ...(deload ? ['Deloadvecka: halva seten, samma vikt och reps i botten av intervallet. Tröttheten hinner släppa – nästa vecka är du starkare.'] : []),
     ...(opts.reasons ?? []),
     ...fitted,
     ...(low.length ? [`${low.map((m) => `${MUSCLE_NAME[m]} ${fmtKg(week[m])} av ${fmtKg(aimOf(T, m))}`).join(', ')} set de senaste sju dagarna.`] : []),

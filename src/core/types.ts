@@ -81,6 +81,8 @@ export interface HipRehab {
 }
 
 export interface CheckIn { date: string; feeling: Feeling; minutes: number; place: Where; hipPain?: number; swelling?: boolean }
+/** Krav 9: the weekly check-in – days with enough protein (0–7) and sleep. Body weight is a test (bodyweight). */
+export interface WeeklyCheck { week: string; at: string; protein?: number; sleep?: 'bra' | 'okej' | 'dålig'; skipped?: boolean }
 
 // ---------- Plans ----------
 

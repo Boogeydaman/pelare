@@ -603,6 +603,56 @@ describe('Krav 8: taggar och ordningen förslagen kommer i', () => {
   });
 });
 
+describe('Krav 9 och 7b: incheckning, nyckeltal och deload på signaler', () => {
+  const W = (daysAgo: number, kg: number) => ({ id: `w${daysAgo}`, module: 'gym' as const, testId: 'bodyweight', value: kg, unit: 'kg', date: ago(24 * daysAgo) });
+  it('vikt som 7-dagarsmedel, förändring per månad och protein i gram', async () => {
+    const { weightMean, weightPerMonth, proteinGrams } = await import('./body');
+    const tests = [W(1, 80), W(2, 81), W(3, 79), W(29, 78), W(30, 78)];
+    expect(weightMean(tests, NOW)).toBe(80);
+    expect(weightPerMonth(tests, NOW)).toBeCloseTo((2 / 78) * 100 * (30 / 28), 1);
+    expect(proteinGrams(80)).toBe(130);
+  });
+  it('kostbesked när vikten stått still i fyra veckor och hälften av basövningarna står still', async () => {
+    const { dietMessage } = await import('./body');
+    const muscle = profile({ goals: { gym: 'muscle', run: '5k', mobility: 'general' } });
+    const stuck = [1, 4, 8, 11].map((d) => log(24 * d, [['bench', 80, [8, 8, 8]], ['squat', 100, [8, 8, 8]]]));
+    const flat = [W(1, 80), W(3, 80), W(29, 80), W(31, 80)];
+    expect(dietMessage(ctx({ profile: muscle, logs: stuck, tests: flat }))).toMatch(/ät lite mer/);
+    expect(dietMessage(ctx({ profile: muscle, logs: stuck, tests: [W(1, 81), W(29, 80)] }))).toBeNull();
+    expect(dietMessage(ctx({ profile: profile(), logs: stuck, tests: flat }))).toBeNull(); // goal stronger
+  });
+  it('deload föreslås vid trötthet tre pass i rad, dålig sömn tre veckor och efter tolv veckor – aldrig var sjätte vecka', async () => {
+    const { deloadSignal, acceptDeload, declineDeload } = await import('./body');
+    const { deloadWeek } = await import('./planner');
+    const fresh = profile({ enrollments: { ...profile().enrollments, gym: { programId: 'fullbody', startedAt: ago(24 * 40) } } });
+    const tiredLog = (h: number) => ({ ...log(h, [['bench', 60, [8, 8, 8]]]), form: 'trott' as const });
+    expect(deloadSignal(ctx({ profile: fresh }))).toBeNull();
+    expect(deloadSignal(ctx({ profile: fresh, logs: [tiredLog(24), tiredLog(72), tiredLog(120)] }))?.why).toMatch(/trött/);
+    const sleep = (n: number) => ({ week: `w${n}`, at: ago(24 * 7 * n), sleep: 'dålig' as const });
+    expect(deloadSignal(ctx({ profile: fresh, weekly: [sleep(0), sleep(1), sleep(2)] }))?.why).toMatch(/sovit dåligt/);
+    const old = profile({ enrollments: { ...profile().enrollments, gym: { programId: 'fullbody', startedAt: ago(24 * 7 * 12 + 24) } } });
+    expect(deloadSignal(ctx({ profile: old }))?.why).toMatch(/12 veckor/);
+    // Declined: not again within a week. Accepted: this week is a deload – half the sets, reps at the bottom.
+    expect(deloadSignal(ctx({ profile: declineDeload(old, NOW) }))).toBeNull();
+    const on = acceptDeload(old, NOW);
+    expect(deloadWeek(ctx({ profile: on })).on).toBe(true);
+    expect(deloadWeek(ctx({ profile: old })).on).toBe(false);
+    const p = build(ctx({ profile: on }), { type: 'x', title: 'x', slots: [{ ex: 'bench', sets: 4 }] });
+    const it0 = p.content.kind === 'strength' ? p.content.items[0] : undefined;
+    expect(it0?.sets).toBe(2);
+    expect(it0?.deload).toBe(true);
+  });
+  it('deload föreslås när minst 30 % av basövningarna gått bakåt två pass i rad', async () => {
+    const { deloadSignal } = await import('./body');
+    const p = profile({ enrollments: { ...profile().enrollments, gym: { programId: 'fullbody', startedAt: ago(24 * 40) } } });
+    const ses = (h: number, reps: number[]) => log(h, [['bench', 80, reps], ['squat', 100, reps], ['cs_row', 60, reps], ['ohp', 40, [8, 8, 8]]]);
+    const dropping = [ses(24, [6, 6, 5]), ses(96, [7, 7, 6]), ses(168, [8, 8, 7])];
+    expect(deloadSignal(ctx({ profile: p, logs: dropping }))?.why).toMatch(/av 4 basövningar har gått bakåt två pass i rad/);
+    const rising = [ses(24, [9, 8, 8]), ses(96, [8, 8, 7]), ses(168, [8, 7, 7])];
+    expect(deloadSignal(ctx({ profile: p, logs: rising }))).toBeNull();
+  });
+});
+
 describe('Extra tid med fokus', () => {
   it('väljer du biceps blir det superset med triceps; bröst ger övre rygg', async () => {
     const { extraExercises } = await import('./planner');
@@ -798,7 +848,7 @@ describe('Rullande: dina övningar och en jämn vecka', () => {
 
   it('krav 3: åtta veckor med Rullande 3 dagar och målet muskler – A/B/C med kärnlistan, alla set ryms på 60 min', async () => {
     const { simulateSessions } = await import('./session.sim');
-    const s = simulateSessions('rolling', [0, 2, 4], 5); // TODO krav 7b: 8 weeks once the fixed deload week is gone
+    const s = simulateSessions('rolling', [0, 2, 4], 8);
     // Before: 35 different exercises (7 only once). Now the core list: at most 18 over six weeks.
     expect(s.exercises).toBeLessThanOrEqual(18);
     expect(s.once).toBe(0);

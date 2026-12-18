@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { FC } from 'react';
 import type {
   CheckIn, LibraryItem, LogData, Metric, ModuleId, PlannedSession, Profile, ProgramOption, ProgramView,
-  QuickStart, SessionLog, TestResult, WeeklyTarget,
+  QuickStart, SessionLog, TestResult, WeeklyCheck, WeeklyTarget,
 } from '../core/types';
 
 /** Everything a module may look at when it plans or summarises. */
@@ -14,6 +14,8 @@ export interface ModuleCtx {
   now: Date;
   /** Check-ins from the last 14 days (for sick days). Optional so tests can leave it out. */
   recentCheckins?: CheckIn[];
+  /** Krav 9: weekly check-ins, newest first. */
+  weekly?: WeeklyCheck[];
   /** Today's day form was set by you (not the defaults) – otherwise the app asks before a session. */
   checkinSet?: boolean;
   /** What the week plan said for today when it was made on an earlier day (gym/run) – the coach keeps to it. */

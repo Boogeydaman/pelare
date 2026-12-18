@@ -1,15 +1,21 @@
 import { FORM } from './form';
 import { Dumbbell } from 'lucide-react';
 import { createElement } from 'react';
-import type { LibraryItem, Metric, SessionLog } from '../../core/types';
+import type { LibraryItem, Metric } from '../../core/types';
 import { QuickLog } from '../../shared/ui/fields';
 import { fmt1, gymDaysOf, isMinWeek, logsOf, thisWeek, weeklySeries } from '../common';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { EX, EXERCISES, GROUPS, MUSCLES, MUSCLE_NAME, type Exercise, type Need } from './exercises';
 import { PROGRAMS, PROGRAM_BY_ID } from './programs';
-import { abcMode, bodyPartFatigue, build, gymRestUntil, history, muscleList, muscleTargets, nextTemplate, programOf, weekVolume } from './planner';
+import { abcMode, bodyPartFatigue, build, gymRestUntil, muscleList, muscleTargets, nextTemplate, programOf, weekVolume } from './planner';
 import { HOWTO } from './howto';
 import { GymDiary, GymProgramExtra, GymSplitNotice } from './diary';
+import { DeloadCard, DietCard } from './checkin';
+import { keyLifts, maxTrend, weightPerMonth } from './body';
+
+function GymNotice() {
+  return createElement('div', null, createElement(GymSplitNotice), createElement(DeloadCard), createElement(DietCard));
+}
 import { coreSession, nextAbWorkout } from './core';
 import { AB_WORKOUTS, abSession } from './abs';
 import { GymOrCircuit } from './GymOrCircuit';
@@ -51,11 +57,7 @@ function nextSession(ctx: ModuleCtx) {
   });
 }
 
-const e1rm = (kg: number, reps: number) => kg * (1 + reps / 30);
 
-function liftSeries(logs: SessionLog[], id: string): number[] {
-  return history(logs, id).reverse().map((h) => Math.max(...h.result.sets.map((s) => e1rm(s.kg, s.reps)))).filter((v) => v > 0);
-}
 
 function LogForm({ onSave }: LogFormProps) {
   return createElement(QuickLog, {
@@ -126,16 +128,18 @@ export const gym: TrainingModule = {
   metrics(ctx): Metric[] {
     const logs = logsOf(ctx, 'gym');
     const program = programOf(ctx.profile);
-    // The two loaded main lifts from the program that have history.
-    const mains = [...new Set(program.sessions.flatMap((s) => s.slots.map((x) => x.ex)))]
-      .filter((id) => EX[id]?.compound && EX[id].step > 0)
-      .map((id) => ({ id, s: liftSeries(logs, id) }))
-      .filter((x) => x.s.length)
-      .slice(0, 2);
+    // Krav 9: estimated max for every key compound lift (your core list's, else the last six weeks'), as the
+    // median of three sessions – the trend, not one day's form. The programme's main lifts when there is no history.
+    const ids = keyLifts(ctx);
+    const fallback = [...new Set(program.sessions.flatMap((s) => s.slots.map((x) => x.ex)))].filter((id) => EX[id]?.compound && EX[id].step > 0);
+    const mains = (ids.length ? ids : fallback).map((id) => ({ id, s: maxTrend(ctx, id) })).filter((x) => x.s.length).slice(0, 10);
     const lifts: Metric[] = mains.map(({ id, s }) => ({
       id, label: `${EX[id].name}, beräknat max`, value: fmt1(s[s.length - 1]), unit: 'kg', series: s,
       change: s.length > 1 && Math.abs(s[s.length - 1] - s[0]) >= 0.5 ? `${s[s.length - 1] >= s[0] ? '+' : ''}${fmt1(s[s.length - 1] - s[0])} kg sedan start` : undefined,
     }));
+    const wpm = weightPerMonth(ctx.tests, ctx.now);
+    const body: Metric[] = wpm === null ? [] : [{ id: 'weight_trend', label: 'Vikt, förändring per månad (7-dagarsmedel)', value: `${wpm >= 0 ? '+' : ''}${fmt1(wpm)}`, unit: '%',
+      change: ctx.profile.goals.gym === 'muscle' ? 'För att bygga muskler: +0,5–1 % i månaden' : undefined }];
     const T = muscleTargets(ctx);
     const v = weekVolume(ctx);
     const withT = MUSCLES.filter((m) => T.per[m]);
@@ -143,6 +147,7 @@ export const gym: TrainingModule = {
     const sets = weeklySeries(logs, ctx.now, 6, (l) => (l.data?.kind === 'strength' ? l.data.exercises.reduce((a, e) => a + e.sets.length, 0) : 0));
     return [
       ...lifts,
+      ...body,
       { id: 'volume', label: 'Muskler i målet, senaste 7 dagarna', value: `${atGoal}`, unit: `av ${withT.length}`,
         bars: withT.map((m) => ({ label: MUSCLE_NAME[m], value: Math.round(v[m] * 2) / 2, target: T.per[m]!.goal })) },
       { id: 'sets', label: 'Set per vecka', value: String(sets[sets.length - 1]), series: sets },
@@ -169,6 +174,6 @@ export const gym: TrainingModule = {
   LibraryActions: GymLibraryActions,
   Diary: { label: 'Dagbok', Component: GymDiary },
   ProgramExtra: GymProgramExtra,
-  Notice: GymSplitNotice,
+  Notice: GymNotice,
   records: gymRecords,
 };

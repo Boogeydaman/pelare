@@ -93,6 +93,9 @@ export const deleteImage = (id: string) => db.images.delete(id);
 // Your own gym exercises (kept as plain data so that the core does not depend on the gym module).
 export const useCustomExercises = <T = import('../modules/gym/custom').CustomExercise>() => useLiveQuery(async () => (await getKV<T[]>('customExercises')) ?? [], []);
 export const saveCustomExercises = (list: unknown[]) => setKV('customExercises', list);
+/** Krav 9: weekly check-ins, newest first. */
+export const useWeekly = () => useLiveQuery(async () => (await getKV<import('./types').WeeklyCheck[]>('weekly')) ?? [], []);
+export const saveWeekly = (list: import('./types').WeeklyCheck[]) => setKV('weekly', list);
 export const setActive = (a: ActiveSession | null) => (a ? setKV('active', a) : db.kv.delete('active'));
 export const saveSession = (s: SessionLog) => db.sessions.put(s);
 export const deleteSession = (id: string) => db.sessions.delete(id);
@@ -117,6 +120,7 @@ export async function exportAll() {
     sessions: await db.sessions.toArray(),
     tests: await db.tests.toArray(),
     checkins: await db.checkins.toArray(),
+    weekly: (await getKV<unknown[]>('weekly')) ?? [],
   };
   const json = JSON.stringify(data, null, 2);
   const name = `pelare-${new Date().toISOString().slice(0, 10)}.json`;
@@ -147,6 +151,7 @@ export async function importAll(file: File): Promise<boolean> {
     await db.sessions.bulkPut(d.sessions);
     await db.tests.bulkPut(d.tests ?? []);
     await db.checkins.bulkPut(d.checkins ?? []);
+    if (Array.isArray(d.weekly)) await setKV('weekly', d.weekly);
     return true;
   } catch {
     return false;

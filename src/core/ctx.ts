@@ -1,6 +1,6 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ModuleCtx } from '../modules/types';
-import { useCheckin, useCustomExercises, useProfile, useRecentCheckins, useSessions, useTests } from './db';
+import { useCheckin, useCustomExercises, useProfile, useRecentCheckins, useSessions, useTests, useWeekly } from './db';
 import { registerCustom } from '../modules/gym/custom';
 import type { CheckIn } from './types';
 import { plannedFor } from './plan';
@@ -38,14 +38,15 @@ export function CtxProvider({ children }: { children: ReactNode }) {
   const minute = Math.floor(clock.getTime() / 60_000);
   const stored = useCheckin(key);
   const recent = useRecentCheckins(todayKey(new Date(clock.getTime() - 14 * 864e5)));
+  const weekly = useWeekly();
   const value = useMemo(() => {
-    if (!profile || !logs || !tests || stored === undefined || !recent || !custom) return undefined;
+    if (!profile || !logs || !tests || stored === undefined || !recent || !custom || !weekly) return undefined;
     registerCustom(custom);
     // New day: start from the time and place used last time (not the feeling – that is today's).
     const lastUsed = [...recent].sort((a, b) => b.date.localeCompare(a.date))[0];
     const checkin: CheckIn = stored ?? { date: key, feeling: 'okej', minutes: lastUsed?.minutes ?? 45, place: lastUsed?.place ?? profile.places[0] };
-    return { profile, logs, tests, checkin, now: new Date(minute * 60_000), recentCheckins: recent, checkinSet: !!stored, plannedToday: plannedFor(new Date(minute * 60_000)) ?? undefined };
-  }, [profile, logs, tests, stored, key, recent, minute, custom]);
+    return { profile, logs, tests, checkin, now: new Date(minute * 60_000), recentCheckins: recent, checkinSet: !!stored, plannedToday: plannedFor(new Date(minute * 60_000)) ?? undefined, weekly };
+  }, [profile, logs, tests, stored, key, recent, minute, custom, weekly]);
   return createElement(Ctx.Provider, { value }, children);
 }
 

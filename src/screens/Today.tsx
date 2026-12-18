@@ -1,4 +1,5 @@
 import { Check, ChevronRight, Play, Plus, Settings2 } from 'lucide-react';
+import { GymNotices } from '../modules/gym/checkin';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { coach, type TodayView } from '../core/coach';
@@ -150,6 +151,7 @@ export function Today() {
 
       <OtherSheet open={otherOpen} onClose={() => setOtherOpen(false)} replaces={main.module === 'rest' ? undefined : main.module} title={main.title} />
 
+      <GymNotices />
       <YourWeek plan={view.plan} />
       <MinWeek />
 

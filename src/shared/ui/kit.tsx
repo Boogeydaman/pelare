@@ -140,13 +140,13 @@ export function Pillars({ week, size = 'sm', animateFrom }: {
 export function Segmented<T extends string | number>({ value, options, onChange, label }: {
   value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string;
 }) {
-  const idx = Math.max(0, options.findIndex((o) => o.value === value));
+  const idx = options.findIndex((o) => o.value === value);
   return (
     <div role="radiogroup" aria-label={label} className="relative flex rounded-full bg-ink/[0.06] p-1">
-      <div
+      {idx >= 0 && <div
         className="absolute bottom-1 top-1 rounded-full bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.08)] transition-all duration-200 ease-out"
         style={{ left: `calc(${(idx / options.length) * 100}% + 4px)`, width: `calc(${100 / options.length}% - 8px)` }}
-      />
+      />}
       {options.map((o) => (
         <button key={String(o.value)} role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
           className={`relative z-10 h-11 flex-1 rounded-full text-[15px] font-medium transition-colors ${o.value === value ? 'text-ink' : 'text-ink2'}`}>
