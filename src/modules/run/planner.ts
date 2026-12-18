@@ -97,15 +97,25 @@ export function long(g: Guard, timeMin: number): PlannedSession | null {
   ]);
 }
 
-export function intervals(beginner: boolean): PlannedSession {
+/** Interval sessions before the full 4 × 4 min: the first ones are 4 × 2 min. */
+export const SHORT_INTERVALS = 4;
+export const intervalLabel = (done: number) => `Intervaller 4 × ${done < SHORT_INTERVALS ? 2 : 4} min`;
+
+export function intervals(done: number): PlannedSession {
+  const beginner = done < SHORT_INTERVALS;
   const work = beginner ? 2 : 4;
   const rest = beginner ? 2 : 3;
   const segs = [seg('Uppvärmning, lugn jogg', 10, 'lugnt'),
     ...Array.from({ length: 4 }, (_, i) => [seg(`Intervall ${i + 1} av 4`, work, 'hårt'), ...(i < 3 ? [seg('Jogga lugnt', rest, 'vila')] : [])]).flat(),
     seg('Nedjogg', 5, 'lugnt')];
   return plan('intervals', 'Intervaller', segs, `4 × ${work} min hårt`, [
-    'Ett intervallpass i veckan höjer konditionen mest – 4 × 4 minuter nära maxpuls är väl studerat [18].',
-    beginner ? 'Du börjar med 2-minutersintervaller. De blir längre när du har gjort några.' : 'Hårt men kontrollerat: du ska klara alla fyra i samma tempo.',
+    ...(beginner ? [
+      `Uppbyggnad: 4 × 2 min tills du har gjort ${SHORT_INTERVALS} intervallpass – ${SHORT_INTERVALS - done === 1 ? 'det här är det sista' : `${SHORT_INTERVALS - done} kvar, det här inräknat`}. Sedan 4 × 4 min.`,
+      'Målet är 4 × 4 minuter nära maxpuls, det väl studerade passet som höjer konditionen mest [18]. Kortare intervaller först låter kroppen vänja sig vid den hårda farten.',
+    ] : [
+      'Ett intervallpass i veckan höjer konditionen mest – 4 × 4 minuter nära maxpuls är väl studerat [18].',
+      'Hårt men kontrollerat: du ska klara alla fyra i samma tempo.',
+    ]),
   ], 'hårt');
 }
 
@@ -164,7 +174,7 @@ function nextSession(ctx: ModuleCtx): PlannedSession {
   if (dp) return dp;
   // Minimum week: the intervals first, then the long run – the two sessions that keep fitness best.
   const minW = isMinWeek(ctx.profile, ctx.now);
-  if (goal !== 'start' && base >= 3 && (week.length >= 1 || minW) && !week.some((l) => l.type === 'intervals')) return intervals(intervalsDone < 4);
+  if (goal !== 'start' && base >= 3 && (week.length >= 1 || minW) && !week.some((l) => l.type === 'intervals')) return intervals(intervalsDone);
   const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
   if (lp) return lp;
   return easy(Math.round(Math.max(20, g.longestMin * 0.7)), g);
@@ -254,7 +264,7 @@ function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSessio
       m < target ? `Programmet säger ${target} min, men skadevakten stoppar vid ${m}: aldrig mer än 10 % längre än ditt längsta pass senaste 30 dagarna [19].` : 'Ungefär 10 % längre än förra veckan – lagom för att kroppen ska hänga med [19].',
     ]);
   } else if (slot === 'quality') {
-    s = d.week.quality === 'intervals' ? intervals(runs(ctx.logs).filter((l) => l.type === 'intervals').length < 4)
+    s = d.week.quality === 'intervals' ? intervals(runs(ctx.logs).filter((l) => l.type === 'intervals').length)
       : d.week.quality === 'tempo' ? tempo(d.index < 4 ? 12 : d.index < 8 ? 15 : 20) : strides();
   } else s = easy(d.week.easy, g);
   const prev = d.index > 0 ? p.weeks[d.index - 1].long : null;
@@ -292,7 +302,7 @@ export function walkSession(ctx: ModuleCtx): PlannedSession {
 // ---------------------------------------------------------------- The plan ahead
 
 export interface AheadWeek { label: string; sessions: string[]; note?: string }
-const QUALITY = { strides: 'Lugnt + 5 stegringar', tempo: 'Tempopass', intervals: 'Intervaller 4 × 4 min' };
+const QUALITY = { strides: 'Lugnt + 5 stegringar', tempo: 'Tempopass' };
 const weekLabel = (k: number, n: number, total: number) => `Vecka ${n}${total ? ` av ${total}` : ''}${k === 1 ? ' · nästa vecka' : ''}`;
 
 /**
@@ -314,11 +324,14 @@ function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
   if (isDistanceProgram(id)) {
     const p = DISTANCE[id as DistanceId];
     const from = programWeek(ctx.profile, ctx.now);
+    // Interval sessions so far, plus this week's if it is still to come: 4 × 2 min until four are done.
+    let ivDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
+    if (p.weeks[from]?.quality === 'intervals' && !runs(ctx.logs).some((l) => l.type === 'intervals' && new Date(l.startedAt) >= weekStart(ctx.now))) ivDone++;
     for (let i = from + 1; i < p.weeks.length; i++) {
       const w = p.weeks[i];
       const prev = p.weeks[i - 1].long;
       const sessions = slotsOf(w).map((s) => (s === 'long' ? (w.long === 'test' ? `${p.km} km – målloppet` : `Långpass ${w.long} min`) : s === 'quality'
-        ? (w.quality === 'tempo' ? `Tempopass ${i < 4 ? 12 : i < 8 ? 15 : 20} min` : QUALITY[w.quality]) : `Lugnt ${w.easy} min`));
+        ? (w.quality === 'tempo' ? `Tempopass ${i < 4 ? 12 : i < 8 ? 15 : 20} min` : w.quality === 'intervals' ? intervalLabel(ivDone++) : QUALITY[w.quality]) : `Lugnt ${w.easy} min`));
       out.push({ label: weekLabel(i - from, i + 1, p.weeks.length), sessions,
         note: w.long === 'test' ? `Veckan du springer ${p.km} km.` : typeof w.long === 'number' && typeof prev === 'number' && w.long < prev ? 'Lättare vecka – kroppen bygger upp sig inför nästa ökning.' : undefined });
     }
@@ -450,7 +463,7 @@ export function weekSwaps(ctx: ModuleCtx, today: PlannedSession): RunSwap[] {
   } else {
     const week = runs(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
     const intervalsDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
-    if (id !== 'start' && !week.some((l) => l.type === 'intervals')) out.push(intervals(intervalsDone < 4));
+    if (id !== 'start' && !week.some((l) => l.type === 'intervals')) out.push(intervals(intervalsDone));
     const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
     if (lp) out.push(lp);
     out.push(easy(Math.round(Math.max(20, g.longestMin * 0.7)), g));

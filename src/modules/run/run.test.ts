@@ -189,3 +189,15 @@ describe('Byta dagens löppass', () => {
   });
 });
 const easyToday = (c: ModuleCtx) => ({ ...next(c), type: 'easy' });
+
+describe('Intervaller: texten stämmer med passet', () => {
+  it('4 × 2 min de första fyra gångerna, sedan 4 × 4 – och skälet säger hur många som är kvar', async () => {
+    const { intervals, intervalLabel } = await import('./planner');
+    const first = intervals(0);
+    expect(first.summary).toBe('4 × 2 min hårt');
+    expect(first.reasons[0].text).toMatch(/4 kvar/);
+    expect(intervals(3).reasons[0].text).toMatch(/det sista/);
+    expect(intervals(4).summary).toBe('4 × 4 min hårt');
+    expect([0, 3, 4].map(intervalLabel)).toEqual(['Intervaller 4 × 2 min', 'Intervaller 4 × 2 min', 'Intervaller 4 × 4 min']);
+  });
+});
