@@ -567,6 +567,13 @@ describe('Rullande: dina övningar och en jämn vecka', () => {
     expect(ids).toContain('db_press');
     expect(ids).not.toContain('bench');
     expect(p.reasons.some((r) => /Dina övningar/.test(r.text))).toBe(true);
+    // A warm-up lunge never takes a squat's place, and a heavy leg lift keeps the session's rep range.
+    const tb = PROGRAM_BY_ID.totalbody.sessions[0];
+    const q = build(at('rolling', 90, [log(2, ['multi_lunge']), log(5, ['multi_lunge']), log(9, ['hack_squat']), log(12, ['hack_squat'])]), tb);
+    const items = q.content.kind === 'strength' ? q.content.items : [];
+    expect(items[0].id).toBe('multi_lunge');
+    expect(items[1].id).toBe('hack_squat');
+    expect(items[1].reps).toEqual([5, 5]);
   });
 
   it('avslutning för muskler som ligger efter när tiden räcker – aldrig när den inte gör det', () => {

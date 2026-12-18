@@ -334,7 +334,12 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     // a role you have not done yet keeps the session's own exercise, which then becomes yours.
     const pick = list.find((id) => !taken.has(id) && !resolved.some((x) => x !== r && x.base.id === id)) ?? r.base.id;
     taken.add(pick);
-    if (pick !== r.base.id) { own.push(`${EX[pick].name} i stället för ${r.base.name.toLowerCase()}`); r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets, rir: r.slot.rir }; }
+    if (pick !== r.base.id) {
+      own.push(`${EX[pick].name} i stället för ${r.base.name.toLowerCase()}`);
+      // The session's rep range stays (heavy fives stay fives); its notes and % loads belonged to the other exercise.
+      const sameUnit = (r.slot.unit ?? 'reps') === (EX[pick].unit ?? 'reps');
+      r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets, rir: r.slot.rir, ...(r.slot.reps && sameUnit ? { reps: r.slot.reps } : {}) };
+    }
   }
   for (const { slot, base } of resolved) {
     if (base.id !== slot.ex) swapped.push(base.name);
@@ -833,8 +838,11 @@ export const muscleList = (ms: Muscle[]) => {
 
 // ---------------------------------------------------------------- Rolling: your exercises and a balanced week
 
-/** An exercise's role: its main muscles and whether it is a compound lift. Same role = can stand in for each other. */
-export const roleOf = (ex: Exercise) => `${[...ex.primary].sort().join('+')}:${ex.compound ? 'c' : 'i'}`;
+/**
+ * An exercise's role: its main muscles, compound or isolation, a heavy leg lift or not, loaded or bodyweight.
+ * Same role = can stand in for each other – a squat for a hack squat, never a warm-up lunge for a squat.
+ */
+export const roleOf = (ex: Exercise) => `${[...ex.primary].sort().join('+')}:${ex.compound ? 'c' : 'i'}${HEAVY_LOWER.has(ex.id) ? 'h' : ''}${ex.step === 0 ? 'b' : ''}`;
 
 /**
  * Your exercises: per role, those done in the last 8 weeks that today's equipment allows – most often first,
@@ -874,7 +882,7 @@ const REBALANCE: Muscle[] = ['side_delt', 'rear_delt', 'hamstrings', 'calves', '
 
 /** An isolation exercise for a muscle: one of yours for it first, else one from the programmes you can do here. */
 function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, logs: SessionLog[], skip: Set<string>): Exercise | null {
-  const mine = [...bank.entries()].filter(([r]) => r.endsWith(':i') && r.split(':')[0].split('+')[0] === m).flatMap(([, ids]) => ids).find((id) => !skip.has(id) && EX[id].unit !== 'sek');
+  const mine = [...bank.entries()].filter(([r]) => r.split(':')[1].startsWith('i') && r.split(':')[0].split('+')[0] === m).flatMap(([, ids]) => ids).find((id) => !skip.has(id) && EX[id].unit !== 'sek');
   if (mine) return EX[mine];
   const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((x) => x.slots.map((y) => y.ex))))]
     .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && !ex.compound && ex.primary[0] === m && canDo(ex, eq) && ex.unit !== 'sek' && !skip.has(ex.id));
