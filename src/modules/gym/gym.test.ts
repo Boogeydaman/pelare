@@ -551,3 +551,42 @@ describe('Tiden räcker inte', () => {
     expect(p.content.kind === 'strength' && p.content.items.reduce((a, i) => a + i.sets, 0)).toBeGreaterThanOrEqual(11);
   });
 });
+
+describe('Rullande: dina övningar och en jämn vecka', () => {
+  const prof = (pid: string) => ({ goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
+    enrollments: { gym: { programId: pid, startedAt: '2026-11-01T10:00:00' } }, createdAt: '2026-10-01' }) as unknown as Profile;
+  const now = new Date('2026-12-16T17:00:00');
+  const at = (pid: string, m: number, logs: SessionLog[] = []) => ({ profile: prof(pid), logs, tests: [], now, checkin: { date: '2026-12-16', feeling: 'okej' as const, minutes: m, place: 'gym' as const } });
+  const log = (daysAgo: number, ids: string[]): SessionLog => ({ id: `l${daysAgo}`, module: 'gym', type: 'x', title: 'x', startedAt: new Date(now.getTime() - daysAgo * 864e5).toISOString(), minutes: 50,
+    data: { kind: 'strength', exercises: ids.map((id) => ({ id, name: EX[id].name, sets: [{ kg: 30, reps: 10 }, { kg: 30, reps: 10 }, { kg: 30, reps: 10 }], feel: 2 as const })) } });
+
+  it('samma övning per roll kommer tillbaka: hantelpress i stället för bänkpress när det är din bröstpress', () => {
+    const tpl = PROGRAM_BY_ID.rolling.sessions.find((t) => t.slots.some((s) => s.ex === 'bench'))!;
+    const p = build(at('rolling', 75, [log(9, ['db_press']), log(16, ['db_press'])]), tpl);
+    const ids = p.content.kind === 'strength' ? p.content.items.map((i) => i.id) : [];
+    expect(ids).toContain('db_press');
+    expect(ids).not.toContain('bench');
+    expect(p.reasons.some((r) => /Dina övningar/.test(r.text))).toBe(true);
+  });
+
+  it('avslutning för muskler som ligger efter när tiden räcker – aldrig när den inte gör det', () => {
+    const tpl = PROGRAM_BY_ID.fullbody.sessions[0];
+    const long = build(at('fullbody', 90), tpl);
+    expect(long.content.kind === 'strength' && long.content.items.some((i) => /Avslutning/.test(i.note ?? ''))).toBe(true);
+    expect(long.minutes).toBeLessThanOrEqual(90);
+    const short = build(at('fullbody', 30), tpl);
+    expect(short.content.kind === 'strength' && short.content.items.some((i) => /Avslutning/.test(i.note ?? ''))).toBe(false);
+  });
+
+  it('åtta veckor med Rullande 3 dagar: färre olika övningar, mer till axlar och vader, passen ryms i tiden', async () => {
+    const { simulateSessions } = await import('./session.sim');
+    const s = simulateSessions('rolling', [0, 2, 4], 8);
+    // Before: 35 different exercises (7 only once), side delts 5, rear delts 4, calves under 1 set a week.
+    expect(s.exercises).toBeLessThanOrEqual(26);
+    expect(s.once).toBeLessThanOrEqual(5);
+    expect(s.perWeek.side_delt).toBeGreaterThanOrEqual(5.5);
+    expect(s.perWeek.rear_delt).toBeGreaterThanOrEqual(5.5);
+    expect(s.perWeek.calves).toBeGreaterThanOrEqual(4.5);
+    expect(s.maxMinutes).toBeLessThanOrEqual(60);
+  }, 60000);
+});

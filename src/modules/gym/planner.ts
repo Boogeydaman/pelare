@@ -320,9 +320,23 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const items: StrengthItem[] = [];
   const progress: string[] = [];
 
-  for (const slot of tpl.slots) {
-    const base = resolve(slot.ex, eq);
-    if (!base) continue;
+  // Rolling: your own exercises per role, so the same lifts come back and can progress.
+  const rolling = programOf(ctx.profile).id === 'rolling' && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core');
+  const special0 = tpl.type.startsWith('hip') || tpl.type.startsWith('core');
+  const yours = special0 ? null : exerciseBank(ctx.logs, ctx.now, eq);
+  const bank = rolling ? yours : null;
+  const resolved = tpl.slots.map((slot) => ({ slot, base: resolve(slot.ex, eq) })).filter((r): r is { slot: Slot; base: Exercise } => !!r.base);
+  const own: string[] = [];
+  const taken = new Set<string>();
+  for (const r of resolved) {
+    const list = bank?.get(roleOf(r.base)) ?? [];
+    // Your most used exercise for the role (the most recent on a tie) that is not already in the session;
+    // a role you have not done yet keeps the session's own exercise, which then becomes yours.
+    const pick = list.find((id) => !taken.has(id) && !resolved.some((x) => x !== r && x.base.id === id)) ?? r.base.id;
+    taken.add(pick);
+    if (pick !== r.base.id) { own.push(`${EX[pick].name} i stället för ${r.base.name.toLowerCase()}`); r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets, rir: r.slot.rir }; }
+  }
+  for (const { slot, base } of resolved) {
     if (base.id !== slot.ex) swapped.push(base.name);
     const t = target(base, ctx.logs, slot.reps, { pct: slot.ex === base.id ? slot.pct : undefined, rir: slot.rir });
     if (t.progressed && progress.length < 1) progress.push(`${t.ex.name}: ${t.note?.replace(/\.$/, '')}.`);
@@ -361,6 +375,9 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
+  // Rolling: isolation sets on muscles that already have their week go to muscles that lag behind.
+  const moved = rolling && !deload ? rebalance(ctx, items, eq, bank!) : [];
+
   // Not enough time: (1) rests to the lower end of their range, (2) shorter still, down to the floor (the main
   // lift keeps its rest when the goal is strength), (3) opposite-muscle supersets – about the same result in
   // far less time [11]; only then (4) fewer sets on the last exercises and (5) fewer exercises.
@@ -396,6 +413,23 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     break;
   }
 
+  // Time left over: muscles far under the weekly target get a short finisher – when it fits as the session
+  // stands, or with the rests at the lower end of their range (never shorter, no supersets, not in deload
+  // or minimum weeks, not when tired). Sets past ~60–90 s of rest change little (Singer 2024 [5]).
+  const fresh = ctx.checkin.feeling !== 'trott' && ctx.checkin.feeling !== 'sjuk';
+  let lowRest = false;
+  const roomFor = () => {
+    if (est() <= limit) return true;
+    const before = items.map((i) => i.restSec);
+    for (const i of items) if (i.restMin !== undefined) i.restSec = Math.min(i.restSec, i.restMin);
+    if (est() <= limit) { lowRest = true; return true; }
+    items.forEach((i, k) => { i.restSec = before[k] ?? i.restSec; });
+    return false;
+  };
+  const finish = yours && !deload && !fitted.length && fresh && gymGap < 10 && !isMinWeek(ctx.profile, ctx.now) && programOf(ctx.profile).id !== 'minimal'
+    ? finishers(ctx, items, eq, yours, roomFor) : [];
+  if (finish.length && lowRest) finish.push('Vilan ligger i nedre delen av sitt spann i dag för att avslutningen ska få plats – fler set ger mer än några sekunders längre vila.');
+
   const week = weekVolume(ctx);
   const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
 
@@ -429,6 +463,9 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     ...(low.length ? [`${low.map((m) => MUSCLE_NAME[m]).join(' och ')}: ${low.map((m) => fmtKg(week[m])).join(' och ')} av ${goal} set den här veckan.`] : []),
     ...progress,
     ...(extra.length ? [`4 set på ${extra.slice(0, 2).join(' och ').toLowerCase()}: tiden räcker och veckans set ligger efter målet.`] : []),
+    ...moved,
+    ...finish,
+    ...(own.length ? [`Dina övningar: ${own.slice(0, 2).join(', ')}. Samma övningar vecka efter vecka gör att du kan öka vikten.`] : []),
     ...(swapped.length ? [`Anpassat ${place === 'travel' ? 'utan utrustning' : place === 'home' ? 'för hemma' : 'för gymmet'}: ${swapped.slice(0, 3).join(', ').toLowerCase()} i stället för programmets övningar. Passet räknas i programmet som vanligt.`] : []),
     ...(tired.length >= 2 ? [`${tired.slice(0, 2).map((m) => MUSCLE_NAME[m]).join(' och ')} tränades hårt nyss – vänta gärna en dag.`] : []),
   ];
@@ -687,7 +724,7 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
     // An exercise for this muscle that loads nothing trained today or still tired; done before first, then
     // the simplest (fewest main muscles – at the end of a session an isolation exercise costs the least).
     const options = pool.filter((ex) => ex.primary[0] === m && !doneIds.has(ex.id) && !ex.primary.some((x) => off(x) && x !== focus) && !(items[0] && superset && ex.primary.some((x) => EX[items[0].id].primary.includes(x))))
-      .sort((a, b) => (history(ctx.logs, b.id).length > 0 ? 1 : 0) - (history(ctx.logs, a.id).length > 0 ? 1 : 0) || a.primary.length - b.primary.length);
+      .sort((a, b) => history(ctx.logs, b.id).length - history(ctx.logs, a.id).length || a.primary.length - b.primary.length);
     const ex = options[0];
     if (!ex) continue;
     const t = target(ex, ctx.logs);
@@ -793,3 +830,116 @@ export const muscleList = (ms: Muscle[]) => {
   const n = ms.slice(0, 3).map((m) => MUSCLE_NAME[m].toLowerCase());
   return n.length > 1 ? `${n.slice(0, -1).join(', ')} och ${n[n.length - 1]}` : n[0] ?? '';
 };
+
+// ---------------------------------------------------------------- Rolling: your exercises and a balanced week
+
+/** An exercise's role: its main muscles and whether it is a compound lift. Same role = can stand in for each other. */
+export const roleOf = (ex: Exercise) => `${[...ex.primary].sort().join('+')}:${ex.compound ? 'c' : 'i'}`;
+
+/**
+ * Your exercises: per role, those done in the last 8 weeks that today's equipment allows – most often first,
+ * then most recent. Rolling keeps to them, so the same lifts come back week after week and can progress:
+ * double progression needs repeats, and frequent random rotation between many exercises may cost gains
+ * (Baz-Valle 2019); a stable core with some variation works as well as fixed exercises (Kassiano 2022).
+ */
+export function exerciseBank(logs: SessionLog[], now: Date, eq: Set<Need>): Map<string, string[]> {
+  const from = now.getTime() - 56 * 864e5;
+  const stat = new Map<string, { n: number; last: number }>();
+  for (const l of logs) {
+    const t = new Date(l.startedAt).getTime();
+    if (l.module !== 'gym' || l.data?.kind !== 'strength' || t < from || t >= now.getTime()) continue;
+    for (const r of l.data.exercises) {
+      if (!r.sets.length || !EX[r.id]) continue;
+      const st = stat.get(r.id) ?? { n: 0, last: 0 };
+      st.n++; st.last = Math.max(st.last, t); stat.set(r.id, st);
+    }
+  }
+  const bank = new Map<string, string[]>();
+  for (const [id] of [...stat.entries()].sort((a, b) => b[1].n - a[1].n || b[1].last - a[1].last)) {
+    const ex = EX[id];
+    if (!ex || ex.group === 'Höftrehab' || !canDo(ex, eq)) continue;
+    bank.set(roleOf(ex), [...(bank.get(roleOf(ex)) ?? []), id]);
+  }
+  return bank;
+}
+
+/**
+ * Muscles a finisher is for: the small ones the sessions' compound lifts reach least. The big ones get
+ * their sets from the sessions themselves, so an upper-body day never ends with leg extensions.
+ */
+const FINISH: Muscle[] = ['side_delt', 'rear_delt', 'calves', 'hamstrings', 'biceps', 'triceps'];
+
+/** Muscles that can take over isolation sets (front delts get plenty from pressing; abs have their own sessions). */
+const REBALANCE: Muscle[] = ['side_delt', 'rear_delt', 'hamstrings', 'calves', 'biceps', 'triceps', 'chest', 'lats', 'upper_back', 'quads', 'glutes'];
+
+/** An isolation exercise for a muscle: one of yours for it first, else one from the programmes you can do here. */
+function isolationFor(m: Muscle, eq: Set<Need>, bank: Map<string, string[]>, logs: SessionLog[], skip: Set<string>): Exercise | null {
+  const mine = [...bank.entries()].filter(([r]) => r.endsWith(':i') && r.split(':')[0].split('+')[0] === m).flatMap(([, ids]) => ids).find((id) => !skip.has(id) && EX[id].unit !== 'sek');
+  if (mine) return EX[mine];
+  const pool = [...new Set(PROGRAMS.filter((p) => p.id !== 'hip_rehab').flatMap((p) => p.sessions.flatMap((x) => x.slots.map((y) => y.ex))))]
+    .map((id) => EX[id]).filter((ex): ex is Exercise => !!ex && !ex.compound && ex.primary[0] === m && canDo(ex, eq) && ex.unit !== 'sek' && !skip.has(ex.id));
+  return pool.sort((a, b) => history(logs, b.id).length - history(logs, a.id).length || a.primary.length - b.primary.length)[0] ?? null;
+}
+
+/**
+ * A balanced week in Rolling: the sessions are fixed templates, so some muscles get far more than the
+ * weekly target (glutes from every squat and lunge) and small ones far less (side and rear delts, calves).
+ * An isolation exercise whose muscles already reach the target over the last 7 days – this session
+ * included – is swapped for one that trains a muscle under it: same sets, same time. Weekly sets per
+ * muscle drive growth (Schoenfeld 2017 [2]); sets past the target add little.
+ */
+function rebalance(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: Map<string, string[]>): string[] {
+  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const recent = volume(ctx.logs.filter((l) => new Date(l.startedAt) < ctx.now), new Date(ctx.now.getTime() - 6 * 864e5));
+  const tired = new Set(notRecovered(ctx));
+  const sess = (m: Muscle) => items.reduce((a, i) => a + (EX[i.id]?.primary.includes(m) ? i.sets : EX[i.id]?.secondary.includes(m) ? i.sets * 0.5 : 0), 0);
+  const notes: string[] = [];
+  for (let k = items.length - 1; k >= 0; k--) {
+    const d = items[k], ex = EX[d.id];
+    if (!ex || ex.compound || d.unit === 'sek' || ex.primary.includes('abs')) continue;
+    if (!ex.primary.every((m) => recent[m] + sess(m) - d.sets >= goal)) continue;
+    const inSession = new Set(items.flatMap((i) => EX[i.id]?.primary ?? []));
+    const want = REBALANCE.filter((m) => !tired.has(m) && !inSession.has(m) && recent[m] + sess(m) < goal - 2)
+      .sort((a, b) => (goal - recent[b] - sess(b)) * (PICK_WEIGHT[b] ?? 0.3) - (goal - recent[a] - sess(a)) * (PICK_WEIGHT[a] ?? 0.3));
+    for (const m of want) {
+      const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
+      if (!n) continue;
+      notes.push(`${n.name} i stället för ${d.name.toLowerCase()}: ${MUSCLE_NAME[ex.primary[0]].toLowerCase()} har redan ${fmtKg(recent[ex.primary[0]] + sess(ex.primary[0]) - d.sets)} set senaste veckan, ${MUSCLE_NAME[m].toLowerCase()} ${fmtKg(recent[m] + sess(m))} av ${goal}.`);
+      items[k] = toItem(target(n, ctx.logs), { ex: n.id, sets: d.sets }, history(ctx.logs, n.id)[0]);
+      break;
+    }
+  }
+  return notes.slice(0, 2);
+}
+
+/**
+ * Finishers: 2–3 sets at the end for the muscles furthest under the weekly target (last 7 days, this session
+ * included) that are recovered and not trained today – most often side and rear delts, calves and
+ * hamstrings, which the sessions' compound lifts reach least. Only with time left over as the session
+ * stands: 3 sets, else 2, else none – the main session is never cut for them. Weekly sets per muscle
+ * drive growth (Schoenfeld 2017 [2]).
+ */
+function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: Map<string, string[]>, fits: () => boolean): string[] {
+  const goal = weeklyTarget(ctx.profile.goals.gym, gymDaysOf(ctx.profile));
+  const recent = volume(ctx.logs.filter((l) => new Date(l.startedAt) < ctx.now), new Date(ctx.now.getTime() - 6 * 864e5));
+  const tired = new Set(notRecovered(ctx));
+  const sess = (m: Muscle) => items.reduce((a, i) => a + (EX[i.id]?.primary.includes(m) ? i.sets : EX[i.id]?.secondary.includes(m) ? i.sets * 0.5 : 0), 0);
+  const inSession = new Set(items.flatMap((i) => EX[i.id]?.primary ?? []));
+  const want = FINISH.filter((m) => !tired.has(m) && !inSession.has(m) && goal - recent[m] - sess(m) >= 3)
+    .sort((a, b) => (goal - recent[b] - sess(b)) * (PICK_WEIGHT[b] ?? 0.3) - (goal - recent[a] - sess(a)) * (PICK_WEIGHT[a] ?? 0.3));
+  const added: string[] = [];
+  for (const m of want) {
+    if (added.length >= 2) break;
+    const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
+    if (!n || n.primary.some((x) => inSession.has(x))) continue;
+    const it = toItem(target(n, ctx.logs), { ex: n.id, sets: Math.min(3, Math.floor(goal - recent[m] - sess(m))) }, history(ctx.logs, n.id)[0]);
+    it.note = [`Avslutning: ${MUSCLE_NAME[m].toLowerCase()} har ${fmtKg(recent[m] + sess(m))} av ${goal} set senaste veckan.`, it.note].filter(Boolean).join(' ');
+    items.push(it);
+    while (!fits() && it.sets > 2) it.sets--;
+    if (!fits()) { items.pop(); break; }
+    const sets = it.sets;
+    n.primary.forEach((x) => inSession.add(x));
+    added.push(`${n.name} (${sets} set)`);
+  }
+  return added.length ? [`Avslutning för det som ligger efter i veckan: ${added.join(' och ')}. Tiden räcker, och de musklerna får minst av passens basövningar.`] : [];
+}
