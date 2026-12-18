@@ -1,7 +1,8 @@
 // Gym planner: picks exercises for the place, sets loads with double progression,
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
-import type { ExerciseResult, Goals, PlannedSession, Profile, SessionLog, StrengthItem } from '../../core/types';
+import type { ExerciseResult, Goals, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
+import { DROP_PCT, RIR_OF_FEEL, STEPS_BY_RIR } from './config';
 import type { ModuleCtx } from '../types';
 import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
 import { plannedFor } from '../../core/plan';
@@ -25,8 +26,6 @@ export function weeklyTarget(goal: Goals['gym'], gymDays = 4): number {
 }
 /** strength.session_cap: about 10 hard sets per muscle and session (H, [14]; Dr Mike: 10–12). */
 export const SESSION_CAP = 10;
-/** strength.progression: double progression, drop 7.5 % after two failed sessions (H). */
-const DROP_PCT = 0.075;
 /** Hours a muscle needs after a hard session before it is trained hard again (H; Dr Mike: never train sore muscles). */
 const RECOVERY_H = 44;
 
@@ -46,7 +45,8 @@ export function restFor(ex: Exercise, reps: [number, number]): [number, number] 
   if (ex.group === 'Höftrehab') return [ex.rest, ex.rest];
   const heavy = reps[1] <= 5;
   if (ex.compound && ex.needs.length) {
-    if (HEAVY_LOWER.has(ex.id)) return [heavy ? 300 : 240, 180];
+    // Krav 5: a heavy leg lift done for 12+ reps rests like other compound lifts.
+    if (HEAVY_LOWER.has(ex.id) && reps[1] < 12) return [heavy ? 300 : 240, 180];
     return [heavy ? 240 : 180, 150];
   }
   if (ex.compound) return [120, 90];
@@ -96,22 +96,46 @@ export function currentVariant(base: Exercise, logs: SessionLog[]): Exercise {
   return cur;
 }
 
-const failed = (r: ExerciseResult, lo: number) => r.feel === 3 || r.sets.some((s) => s.reps < lo);
 const round = (v: number, step: number) => Math.max(step, Math.round(v / step) * step);
 
-export interface Target { ex: Exercise; kg: number | null; reps: number; note?: string; progressed?: boolean; plateau?: string; load?: string }
+export interface Target {
+  ex: Exercise; kg: number | null; reps: number; note?: string; progressed?: boolean; plateau?: string; load?: string;
+  /** The least reps per set today (a floor). */
+  targets?: number[];
+  /** The weight was lowered after two performance drops in a row. */
+  dropped?: boolean;
+  firstTime?: boolean;
+}
+
+/** How a target is set: the range and load the session asks for, and whose history counts. */
+export interface TargetOpts {
+  /** The range is the exercise's own (Rullande, A/B/C): any change since last time is a new range – your change or the migration. */
+  own?: boolean;
+  /** A heavy track with its own history, e.g. "Knäböj (tung)" (krav 2). */
+  track?: 'tung';
+  /** Where you train: machines keep their history per place. */
+  place?: Where;
+  /** The plateau tip shows at most once per exercise and block (ms). */
+  blockStart?: number;
+  /** Your settings per exercise (own rep range, weight step per place). */
+  profile?: Profile;
+}
+
+/** Krav 2: your rep range for an exercise – your own setting, else the library's. */
+export const ownRange = (ex: Exercise, profile?: Profile): [number, number] => profile?.exerciseSettings?.[ex.id]?.reps ?? ex.reps;
+/** Krav 2: your weight step for an exercise at a place – gyms have different plates and dumbbells. */
+export const stepAt = (ex: Exercise, profile: Profile | undefined, place: Where = 'gym'): number => profile?.exerciseSettings?.[ex.id]?.step?.[place] ?? ex.step;
 
 /** Estimated one-rep max (Epley). */
 export const e1rm = (kg: number, reps: number) => (reps <= 1 ? kg : kg * (1 + reps / 30));
-const bestE1rm = (r: ExerciseResult) => Math.max(0, ...r.sets.map((s) => e1rm(s.kg, s.reps)));
 
 // ---------------------------------------------------------------- Changing rep range or load target
 
-/** Reps in reserve from how the last set felt: easy = 4+ left, moderate = 1–3, hard = none. */
-const RIR_OF_FEEL: Record<number, number> = { 1: 4, 2: 2, 3: 0 };
+/** Reps in reserve on the last set: the answer, else from how it felt (easy 4, moderate 2, hard 0). */
+export const rirOf = (r: ExerciseResult): number => r.rir ?? (r.feel ? RIR_OF_FEEL[r.feel] : 2);
 /** Estimated 1RM from one session of one exercise, counting the reps that were left in reserve. */
 export function estMax(r: ExerciseResult): number {
-  const rir = r.rir ?? (r.feel ? RIR_OF_FEEL[r.feel] : 2);
+  const rir = Math.min(4, rirOf(r));
   return Math.max(0, ...r.sets.filter((s) => s.kg > 0).map((s) => e1rm(s.kg, Math.min(15, s.reps + rir))));
 }
 /** The weight you can lift `reps` times with `rir` left in reserve (inverse Epley), not rounded. */
@@ -131,10 +155,13 @@ export function rangeChanged(last: ExerciseResult, lo: number, hi: number): bool
 }
 const kgTxt = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
-/** The best estimated max of the last 2–3 sessions within six weeks – steadier than one session (a bad day). */
+/** Krav 7: the median estimated max of the last three sessions within six weeks – one good or bad day does not decide. */
 export function recentMax(hist: { date: string; result: ExerciseResult }[]): number {
   const newest = hist[0] ? new Date(hist[0].date).getTime() : 0;
-  return Math.max(0, ...hist.slice(0, 3).filter((h) => newest - new Date(h.date).getTime() <= 42 * 864e5).map((h) => estMax(h.result)));
+  const v = hist.slice(0, 3).filter((h) => newest - new Date(h.date).getTime() <= 42 * 864e5).map((h) => estMax(h.result)).filter((x) => x > 0).sort((a, b) => a - b);
+  if (!v.length) return 0;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
 /**
@@ -150,80 +177,140 @@ export function adjustKg(kg: number, repsDone: number, left: number, targetReps:
   return Math.abs(w - kg) >= step && Math.abs(w - kg) / kg >= 0.04 ? w : null;
 }
 
+/** Krav 7: a plateau – the estimated max has not risen more than 1 % three sessions in a row. */
+function plateauAt(hist: Done[]): boolean {
+  if (hist.length < 4) return false;
+  const e = hist.slice(0, 4).map((h) => estMax(h.result));
+  return e[0] > 0 && e[0] <= e[1] * 1.01 && e[1] <= e[2] * 1.01 && e[2] <= e[3] * 1.01;
+}
+
 /**
- * Plateau: the last three sessions with no progress in estimated max. Tips follow common practice for
- * breaking plateaus: a short deload, a rep-range change or a similar exercise for a while (H).
+ * Plateau tip, at most once per exercise and block: tips follow common practice for breaking plateaus –
+ * a short deload, a rep-range change or a similar exercise for a while (H).
  */
-export function plateauTip(hist: Done[], ex: Exercise): string | undefined {
-  if (hist.length < 3 || ex.step === 0) return undefined;
-  const [a, b, c] = hist.slice(0, 3).map((h) => bestE1rm(h.result));
-  if (!a || a > Math.max(b, c) * 1.01) return undefined;
+export function plateauTip(hist: Done[], ex: Exercise, blockStart = 0): string | undefined {
+  if (ex.step === 0 || !plateauAt(hist)) return undefined;
+  for (let k = 1; k + 4 <= hist.length && new Date(hist[k].date).getTime() >= blockStart; k++) if (plateauAt(hist.slice(k))) return undefined;
   const kg = Math.max(...hist[0].result.sets.map((s) => s.kg));
   const alt = ex.alt?.[0] && EX[ex.alt[0]] ? EX[ex.alt[0]].name.toLowerCase() : null;
-  return `Platå: samma nivå tre pass i rad. Prova ett av: sänk till ${fmtKg(round(kg * 0.9, ex.step))} kg och bygg upp igen i två veckor, byt till 3–5 reps tyngre ett tag${alt ? `, eller kör ${alt} i några veckor` : ''}. Sov och ät tillräckligt – det är ofta där det sitter.`;
+  return `Platå: beräknat max har stått still tre pass i rad. Prova ett av: sänk till ${fmtKg(round(kg * 0.9, ex.step))} kg och bygg upp igen i två veckor, byt till 3–5 reps tyngre ett tag${alt ? `, eller kör ${alt} i några veckor` : ''}. Sov och ät tillräckligt – det är ofta där det sitter.`;
+}
+
+const topKg = (r: ExerciseResult) => Math.max(0, ...r.sets.map((s) => s.kg));
+const repsOver = (r: ExerciseResult, n: number) => r.sets.slice(0, n).reduce((a, s) => a + s.reps, 0);
+/**
+ * Krav 1: a performance drop – fewer reps in total than last time on the same weight (over the sets both
+ * sessions have), or a set under the bottom of the range unless the total still went up. How hard the last set
+ * felt never makes a drop on its own: training close to failure is what builds muscle (Robinson 2024 [3]).
+ */
+export function perfDrop(hist: Done[], i: number, lo: number): boolean {
+  const r = hist[i]?.result;
+  if (!r) return false;
+  const p = hist[i + 1]?.result;
+  const same = !!p && topKg(p) === topKg(r);
+  const n = same ? Math.min(p!.sets.length, r.sets.length) : 0;
+  if (same && repsOver(r, n) < repsOver(p!, n)) return true;
+  return r.sets.some((s) => s.reps < lo) && !(same && repsOver(r, n) > repsOver(p!, n));
+}
+/** The hip rehab keeps its own rule: the last set hard or a set under the bottom. */
+const failedRehab = (r: ExerciseResult, lo: number) => r.feel === 3 || r.sets.some((s) => s.reps < lo);
+
+/** The sessions that judge progress: this track, machines at this place, no deload sessions. */
+function progressHistory(logs: SessionLog[], ex: Exercise, o: TargetOpts): Done[] {
+  const machine = ex.needs.includes('machine') || ex.needs.includes('cable');
+  return history(logs, ex.id).filter((h) => (h.result.track ?? '') === (o.track ?? '') && !h.result.deload
+    && (!machine || !o.place || (h.result.place ?? 'gym') === o.place));
 }
 
 /** Double progression for loaded exercises; ladder steps for bodyweight. */
-export function target(base: Exercise, logs: SessionLog[], range?: [number, number], load?: { pct?: { of: number; base: '1rm' | 'tm' }; rir?: number }): Target {
+export function target(base: Exercise, logs: SessionLog[], range?: [number, number], load?: { pct?: { of: number; base: '1rm' | 'tm' }; rir?: number }, o: TargetOpts = {}): Target {
   const ex = currentVariant(base, logs);
-  const [lo, hi] = range ?? ex.reps;
-  const hist = history(logs, ex.id);
+  const [lo, hi] = range ?? ownRange(ex, o.profile);
+  const step = stepAt(ex, o.profile, o.place);
+  const all = history(logs, ex.id);
 
   // Stepped up but could not reach the bottom of the range – go back one step.
-  if (ex !== base && hist[0] && hist[0].result.sets.every((s) => s.reps < lo) && ex.easier) {
+  if (ex !== base && all[0] && all[0].result.sets.every((s) => s.reps < lo) && ex.easier) {
     const back = EX[ex.easier];
     return { ex: back, kg: 0, reps: (range ?? back.reps)[1], note: `Tillbaka till ${back.name.toLowerCase()} en vecka till.` };
   }
 
-  if (!hist.length) {
+  if (!all.length) {
     const bodyweight = ex.step === 0 || ex.needs.length === 0 || ex.needs.every((n) => n === 'pullup_bar' || n === 'dip_bars');
     return {
-      ex, kg: bodyweight ? 0 : null, reps: lo,
-      note: bodyweight ? 'Första gången: hitta en nivå där du har 2–3 reps kvar.' : `Första gången: välj en vikt du klarar ungefär ${hi} gånger med 2–3 reps kvar.`,
+      ex, kg: bodyweight ? 0 : null, reps: lo, firstTime: true,
+      note: bodyweight ? 'Första gången: hitta en nivå där du har 2–3 reps kvar.'
+        : ex.unit === 'sek' ? 'Första gången: välj en vikt du orkar hålla hela tiden med lite marginal.'
+          : `Första gången: välj en vikt du klarar ungefär ${lo + 2} gånger.`,
     };
   }
 
-  const last = hist[0].result;
-  const plateau = plateauTip(hist, ex);
-  const kg = Math.max(...last.sets.map((s) => s.kg));
-
-  // A new rep range or load target (new programme, other session): start from this exercise's estimated
-  // max instead of just adding a step – a percentage from the programme first, otherwise the weight that
-  // leaves about 2 reps in reserve at the new target. Rounded down. The usual progression continues after.
-  if (kg > 0 && ex.step > 0 && ex.id === hist[0].result.id && rangeChanged(last, lo, hi)) {
-    const max = recentMax(hist);
+  const hist = progressHistory(logs, ex, o);
+  const last0 = hist[0]?.result;
+  // A new rep range or load target: your own change, the move to the exercise's own range, another track,
+  // another place's machine. Start from this exercise's estimated max instead of just adding a step – a
+  // percentage from the programme first, otherwise the weight that leaves about 2 reps in reserve at the new
+  // target. Rounded down. The usual progression continues after.
+  const changed = !last0 || (o.own && last0.range ? last0.range[0] !== lo || last0.range[1] !== hi : rangeChanged(last0, lo, hi));
+  if (step > 0 && ex.unit !== 'sek' && changed && Math.max(...(last0 ?? all[0].result).sets.map((s) => s.kg)) > 0) {
+    const src = hist.length ? hist : all;
+    const max = recentMax(src);
+    const from = src[0].result;
     if (max > 0) {
+      const what = !last0 ? (o.track ? 'Tungt spår' : 'Nytt spår') : 'Nytt repintervall';
       if (load?.pct) {
         const baseKg = load.pct.base === 'tm' ? max * 0.9 : max;
-        const w = Math.max(ex.step, floorTo(baseKg * load.pct.of, ex.step));
+        const w = Math.max(step, floorTo(baseKg * load.pct.of, step));
         const of = `${Math.round(load.pct.of * 100)} % av ${load.pct.base === 'tm' ? `träningsmax (90 % av beräknat max, ${kgTxt(baseKg)} kg)` : `beräknat max (${kgTxt(max)} kg)`}`;
-        return { ex, kg: w, reps: lo, load: of, note: `Nytt repintervall: ${of}, från ${kgTxt(kg)} kg × ${last.sets.map((s) => s.reps).join(', ')} förra gången.`, plateau };
+        return { ex, kg: w, reps: lo, load: of, note: `${what}: ${of}, från ${kgTxt(topKg(from))} kg × ${from.sets.map((s) => s.reps).join(', ')} förra gången.`, plateau: plateauTip(src, ex, o.blockStart) };
       }
       const rir = load?.rir ?? 2;
-      const w = Math.max(ex.step, floorTo(kgFor(max, lo, rir), ex.step));
+      const w = Math.max(step, floorTo(kgFor(max, lo, rir), step));
       const txt = `cirka ${rir}–${rir + 1} reps kvar vid ${lo} reps, från beräknat max ${kgTxt(max)} kg`;
-      return { ex, kg: w, reps: lo, load: txt, note: `Nytt repintervall: ${txt}.`, plateau };
+      return { ex, kg: w, reps: lo, load: txt, note: `${what}: ${txt}.`, plateau: plateauTip(src, ex, o.blockStart) };
     }
   }
-  const minReps = Math.min(...last.sets.map((s) => s.reps));
-  const allTop = last.sets.every((s) => s.reps >= hi) && last.feel !== 3;
+  const h = hist.length ? hist : all;
+  const last = h[0].result;
+  const plateau = plateauTip(h, ex, o.blockStart);
+  const kg = topKg(last);
+  const rehab = ex.group === 'Höftrehab';
+  const allTop = last.sets.every((s) => s.reps >= hi) && (!rehab || last.feel !== 3);
+  const n = last.sets.length;
 
   if (allTop) {
     if (ex.harder && kg === 0) {
-      const h = EX[ex.harder];
-      return { ex: h, kg: 0, reps: (range ?? h.reps)[0], note: `Nästa steg: ${h.name.toLowerCase()}. Du klarade ${hi} reps i alla set.`, progressed: true };
+      const hx = EX[ex.harder];
+      return { ex: hx, kg: 0, reps: (range ?? hx.reps)[0], note: `Nästa steg: ${hx.name.toLowerCase()}. Du klarade ${hi} reps i alla set.`, progressed: true };
     }
-    if (ex.step > 0) {
-      return { ex, kg: kg + ex.step, reps: lo, note: kg === 0 ? `Lägg på ${String(ex.step).replace('.', ',')} kg extra.` : `+${String(ex.step).replace('.', ',')} kg – alla set nådde ${hi} reps.`, progressed: true };
+    if (step > 0) {
+      // Krav 1: the step follows the reps left in the last set – 0–2 one step, 3 two steps, 4+ from the estimated max.
+      const rir = rirOf(last);
+      const by = rehab ? 1 : STEPS_BY_RIR(rir);
+      const w = by === 'max' ? Math.max(kg + step, floorTo(kgFor(estMax(last), lo, 2), step)) : kg + by * step;
+      const note = kg === 0 ? `Lägg på ${kgTxt(step)} kg extra.`
+        : by === 'max' ? `${kgTxt(w)} kg – alla set nådde ${hi} reps med 4 eller fler kvar, så vikten räknas från ditt beräknade max.`
+          : by === 2 ? `+${kgTxt(w - kg)} kg – alla set nådde ${hi} reps med 3 kvar.` : `+${kgTxt(step)} kg – alla set nådde ${hi} reps.`;
+      return { ex, kg: w, reps: lo, targets: Array(n).fill(lo), note, progressed: true };
     }
     return { ex, kg: 0, reps: hi, note: 'Toppen nådd – gör det svårare med långsammare tempo eller paus i botten.' };
   }
-  if (failed(last, lo) && hist[1] && failed(hist[1].result, lo) && ex.step > 0 && kg > 0) {
-    return { ex, kg: round(kg * (1 - DROP_PCT), ex.step), reps: lo, note: 'Två tunga pass i rad – vikten sänks lite så att du kan bygga upp igen.' };
+  const drop0 = rehab ? failedRehab(last, lo) : perfDrop(h, 0, lo);
+  const drop1 = rehab ? !!h[1] && failedRehab(h[1].result, lo) : perfDrop(h, 1, lo);
+  if (drop0 && drop1 && step > 0 && kg > 0) {
+    return { ex, kg: round(kg * (1 - DROP_PCT), step), reps: lo, targets: Array(n).fill(lo), dropped: true, note: 'Två pass i rad med färre reps – vikten sänks lite så att du kan bygga upp igen.' };
   }
-  if (failed(last, lo)) return { ex, kg, reps: Math.max(lo, minReps), note: 'Samma vikt som förra gången.', plateau };
-  return { ex, kg, reps: Math.min(hi, minReps + 1), note: `Sikta på ${Math.min(hi, minReps + 1)} reps.`, plateau };
+  if (drop0) {
+    const targets = last.sets.map((s) => Math.min(hi, Math.max(lo, s.reps)));
+    return { ex, kg, reps: targets[0], targets, note: 'Samma vikt som förra gången.', plateau };
+  }
+  // Same weight: each set aims one rep above what it did last time, up to the top.
+  const targets = last.sets.map((s) => Math.min(hi, s.reps + 1));
+  return { ex, kg, reps: targets[0], targets, note: `Sikta på minst ${targetText(targets)} reps.`, plateau };
 }
+
+/** "8" when every set aims the same, else "9, 9, 8". */
+export const targetText = (t: number[]) => (t.every((x) => x === t[0]) ? String(t[0]) : t.join(', '));
 
 // ---------------------------------------------------------------- Volume and recovery
 
@@ -336,16 +423,21 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
     taken.add(pick);
     if (pick !== r.base.id) {
       own.push(`${EX[pick].name} i stället för ${r.base.name.toLowerCase()}`);
-      // The session's rep range stays (heavy fives stay fives); its notes and % loads belonged to the other exercise.
-      const sameUnit = (r.slot.unit ?? 'reps') === (EX[pick].unit ?? 'reps');
-      r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets, rir: r.slot.rir, ...(r.slot.reps && sameUnit ? { reps: r.slot.reps } : {}) };
+      // The rep range is the exercise's own (krav 2); the template's notes and % loads belonged to the other exercise.
+      r.base = EX[pick]; r.slot = { ex: pick, sets: r.slot.sets };
     }
   }
+  // Krav 2: in Rullande the rep range belongs to the exercise – templates only set sets and order. Fixed
+  // programmes keep their ranges; a heavy day (≤6 reps on an exercise built for more) is its own track with
+  // its own history, e.g. "Knäböj (tung)". Percentage loads only in Push/pull/ben 6×.
+  const ownMode = programOf(ctx.profile).id === 'rolling' && !special0;
+  const o: TargetOpts = { own: ownMode, place, profile: ctx.profile, blockStart: gymBlockStart(ctx) };
   for (const { slot, base } of resolved) {
     if (base.id !== slot.ex) swapped.push(base.name);
-    const t = target(base, ctx.logs, slot.reps, { pct: slot.ex === base.id ? slot.pct : undefined, rir: slot.rir });
+    const track = !ownMode && slot.reps && slot.reps[1] <= 6 && base.reps[1] > 6 ? 'tung' as const : undefined;
+    const t = target(base, ctx.logs, ownMode ? undefined : slot.reps, ownMode ? undefined : { pct: slot.ex === base.id ? slot.pct : undefined, rir: slot.rir }, { ...o, track });
     if (t.progressed && progress.length < 1) progress.push(`${t.ex.name}: ${t.note?.replace(/\.$/, '')}.`);
-    items.push(toItem(t, slot, history(ctx.logs, t.ex.id)[0]));
+    items.push(toItem(t, slot, lastDone(ctx.logs, t.ex.id, track), { ...o, track }));
   }
 
   // Back after a break (illness, holiday): 10 % lighter and one set fewer the first session (H).
@@ -376,7 +468,7 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   // Deload week: half the sets (at least one), the same weight, the bottom of the rep range.
   const deload = deloadWeek(ctx).on && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core');
-  if (deload) for (const it of items) { it.sets = Math.max(1, Math.ceil(it.sets / 2)); it.target = it.reps[0]; it.warmup = it.warmup?.slice(-1); }
+  if (deload) for (const it of items) { it.sets = Math.max(1, Math.ceil(it.sets / 2)); it.target = it.reps[0]; it.targets = Array(it.sets).fill(it.reps[0]); it.deload = true; it.warmup = it.warmup?.slice(-1); }
 
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
@@ -493,28 +585,53 @@ export function lastText(d?: Done): string | undefined {
   return `${fmtDate(d.date)} · ${kg > 0 ? `${fmtKg(kg)} kg × ` : ''}${sets.map((x) => x.reps + u).join(', ')}`;
 }
 
-function toItem(t: Target, slot: Slot, last?: Done): StrengthItem {
-  const range = slot.reps ?? t.ex.reps;
+/** The last session of an exercise on a track (heavy days have their own). */
+export const lastDone = (logs: SessionLog[], id: string, track?: 'tung') => history(logs, id).find((h) => (h.result.track ?? '') === (track ?? ''));
+
+/** The start of the current block: the A/B/C block, the last deload or the programme start, whichever is latest. */
+export function gymBlockStart(ctx: ModuleCtx): number {
+  const t = (s?: string) => (s ? new Date(s).getTime() : 0);
+  return Math.max(t(ctx.profile.enrollments.gym?.startedAt), t(ctx.profile.gymBlock?.startedAt), t(ctx.profile.deload?.last));
+}
+
+function toItem(t: Target, slot: Slot, last?: Done, o: TargetOpts = {}): StrengthItem {
+  const range = o.own || !slot.reps ? ownRange(t.ex, o.profile) : slot.reps;
   const bodyweight = t.kg === 0;
+  const targets = t.targets ? Array.from({ length: slot.sets }, (_, k) => t.targets![Math.min(k, t.targets!.length - 1)]) : undefined;
+  const floor = targetText(targets ?? [t.reps]);
   return {
-    id: t.ex.id, name: t.ex.name, sets: slot.sets, reps: range, kg: t.kg, step: t.ex.step || 2.5,
+    id: t.ex.id, name: t.ex.name + (o.track ? ' (tung)' : ''), sets: slot.sets, reps: range, kg: t.kg, step: stepAt(t.ex, o.profile, o.place) || 2.5,
     restSec: slot.rest ?? restFor(t.ex, range)[0], restMin: slot.rest ?? restFor(t.ex, range)[1], cue: t.ex.cue, bodyweight, unit: slot.unit ?? t.ex.unit,
     // "Sikta på …" / "Samma vikt …" are shown in the aim box instead.
     note: [slot.note, last && t.note && /^(Sikta på|Samma vikt)/.test(t.note) ? undefined : t.note].filter(Boolean).join(' '),
     target: t.reps,
+    targets,
     last: lastText(last),
-    aim: last ? (t.kg ? `${fmtKg(t.kg)} ${loadUnit(t.ex).short} × ${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''}` : `${t.reps}${range[1] > t.reps ? `–${range[1]}` : ''} ${(slot.unit ?? t.ex.unit) === 'sek' ? 's' : 'reps'}`) : undefined,
+    // Krav 1: the rep target is a floor – reps over it are saved and count fully.
+    aim: last ? (t.kg ? `${fmtKg(t.kg)} ${loadUnit(t.ex).short} × minst ${floor}` : `minst ${floor} ${(slot.unit ?? t.ex.unit) === 'sek' ? 's' : 'reps'}`) : undefined,
     plateau: t.plateau,
     load: t.load,
+    ...(o.track ? { track: o.track } : {}),
+    ...(t.firstTime ? { firstTime: true } : {}),
   };
 }
 
 /** Swap an exercise in a running session for another one, with its own target from the history. */
-export function swapItem(item: StrengthItem, id: string, logs: SessionLog[]): StrengthItem | null {
+export function swapItem(item: StrengthItem, id: string, logs: SessionLog[], profile?: Profile, place?: Where): StrengthItem | null {
   const ex = EX[id];
   if (!ex) return null;
-  const t = target(ex, logs);
-  return toItem(t, { ex: id, sets: item.sets }, history(logs, t.ex.id)[0]);
+  const o: TargetOpts = { own: true, profile, place };
+  const t = target(ex, logs, undefined, undefined, o);
+  return toItem(t, { ex: id, sets: item.sets }, lastDone(logs, t.ex.id), o);
+}
+
+/** What a session's log starts from for an item: its range, track and rest, before any set is done. */
+export function resultOf(it: StrengthItem, place?: Where, paired = false): ExerciseResult {
+  return {
+    id: it.id, name: it.name.replace(/ \(tung\)$/, ''), sets: [], unit: it.unit === 'sek' ? 'sek' : undefined, range: it.reps,
+    ...(it.track ? { track: it.track } : {}), ...(it.deload ? { deload: true } : {}), ...(place ? { place } : {}),
+    restPlan: it.restSec, ...(paired ? { paired: true } : {}),
+  };
 }
 
 /** Similar exercises for a swap: same main muscle, usable with today's equipment, most overlap first. */
@@ -732,8 +849,9 @@ export function extraExercises(ctx: ModuleCtx, today: ExerciseResult[], minutes:
       .sort((a, b) => history(ctx.logs, b.id).length - history(ctx.logs, a.id).length || a.primary.length - b.primary.length);
     const ex = options[0];
     if (!ex) continue;
-    const t = target(ex, ctx.logs);
-    const item = toItem(t, { ex: ex.id, sets: 3 }, history(ctx.logs, ex.id)[0]);
+    const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
+    const t = target(ex, ctx.logs, undefined, undefined, o);
+    const item = toItem(t, { ex: ex.id, sets: 3 }, lastDone(ctx.logs, ex.id), o);
     item.restSec = item.restMin ?? item.restSec; // short on time: the lower end of the rest
     items.push(item);
     ex.primary.forEach((x) => used.add(x));
@@ -913,7 +1031,8 @@ function rebalance(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
       const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
       if (!n) continue;
       notes.push(`${n.name} i stället för ${d.name.toLowerCase()}: ${MUSCLE_NAME[ex.primary[0]].toLowerCase()} har redan ${fmtKg(recent[ex.primary[0]] + sess(ex.primary[0]) - d.sets)} set senaste veckan, ${MUSCLE_NAME[m].toLowerCase()} ${fmtKg(recent[m] + sess(m))} av ${goal}.`);
-      items[k] = toItem(target(n, ctx.logs), { ex: n.id, sets: d.sets }, history(ctx.logs, n.id)[0]);
+      const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
+      items[k] = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: d.sets }, lastDone(ctx.logs, n.id), o);
       break;
     }
   }
@@ -940,7 +1059,8 @@ function finishers(ctx: ModuleCtx, items: StrengthItem[], eq: Set<Need>, bank: M
     if (added.length >= 2) break;
     const n = isolationFor(m, eq, bank, ctx.logs, new Set(items.map((i) => i.id)));
     if (!n || n.primary.some((x) => inSession.has(x))) continue;
-    const it = toItem(target(n, ctx.logs), { ex: n.id, sets: Math.min(3, Math.floor(goal - recent[m] - sess(m))) }, history(ctx.logs, n.id)[0]);
+    const o: TargetOpts = { own: true, profile: ctx.profile, place: ctx.checkin.place };
+    const it = toItem(target(n, ctx.logs, undefined, undefined, o), { ex: n.id, sets: Math.min(3, Math.floor(goal - recent[m] - sess(m))) }, lastDone(ctx.logs, n.id), o);
     it.note = [`Avslutning: ${MUSCLE_NAME[m].toLowerCase()} har ${fmtKg(recent[m] + sess(m))} av ${goal} set senaste veckan.`, it.note].filter(Boolean).join(' ');
     items.push(it);
     while (!fits() && it.sets > 2) it.sets--;

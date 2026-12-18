@@ -17,6 +17,7 @@ import { hipAdjust } from './hip';
 import { GymLibraryActions, isCustom } from './custom';
 import { Link } from 'react-router-dom';
 import { ExerciseProgress, GymExerciseList, gymRecords } from './progress';
+import { ExerciseSettings } from './exerciseSettings';
 
 const NEED_NAME: Record<Need, string> = {
   barbell: 'Skivstång', machine: 'Maskin', cable: 'Kabel', dumbbell: 'Hantlar', bench: 'Bänk',
@@ -66,7 +67,8 @@ function LogForm({ onSave }: LogFormProps) {
 function GymLibraryExtra({ id }: { id: string }) {
   return createElement('div', null,
     isCustom(id) ? createElement(Link, { to: `/gym/egen-ovning/${id}`, className: 'mt-6 flex min-h-[48px] items-center justify-center rounded-full border border-rule text-[15px] font-medium' }, 'Ändra din övning') : null,
-    createElement(ExerciseProgress, { id }));
+    createElement(ExerciseProgress, { id }),
+    createElement(ExerciseSettings, { id }));
 }
 
 export const gym: TrainingModule = {

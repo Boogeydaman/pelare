@@ -35,11 +35,16 @@ describe('Gym: progression, platå och byte', () => {
     expect(e1rm(100, 10)).toBeCloseTo(133.3, 0);
   });
 
-  it('platåtips efter tre pass utan framsteg, inte när det går framåt', () => {
-    const stuck = [done(80, [6, 6, 5], '2026-11-20'), done(80, [6, 6, 5], '2026-11-17'), done(80, [6, 6, 6], '2026-11-13')];
+  it('platå: beräknat max har inte ökat mer än 1 % tre pass i rad – och tipset visas en gång per block', () => {
+    const stuck = [done(80, [6, 6, 5], '2026-11-20'), done(80, [6, 6, 5], '2026-11-17'), done(80, [6, 6, 6], '2026-11-13'), done(80, [6, 6, 6], '2026-11-10')];
     expect(plateauTip(stuck, EX.bench)).toMatch(/Platå/);
-    const moving = [done(82.5, [6, 6, 6], '2026-11-20'), done(80, [6, 6, 6], '2026-11-17'), done(77.5, [6, 6, 6], '2026-11-13')];
+    const moving = [done(82.5, [6, 6, 6], '2026-11-20'), done(80, [6, 6, 6], '2026-11-17'), done(77.5, [6, 6, 6], '2026-11-13'), done(75, [6, 6, 6], '2026-11-10')];
     expect(plateauTip(moving, EX.bench)).toBeUndefined();
+    // A weight step that lowers the reps is not a plateau when the reps climb again.
+    const stepped = [done(82.5, [8, 8, 8], '2026-11-20'), done(82.5, [7, 7, 7], '2026-11-17'), done(82.5, [6, 6, 6], '2026-11-13'), done(80, [10, 10, 10], '2026-11-10')];
+    expect(plateauTip(stepped, EX.bench)).toBeUndefined();
+    // Already shown earlier in the block: not again.
+    expect(plateauTip([done(80, [6, 6, 5], '2026-11-24'), ...stuck], EX.bench)).toBeUndefined();
   });
 
   it('liknande övningar tränar samma muskel och fungerar med utrustningen', () => {

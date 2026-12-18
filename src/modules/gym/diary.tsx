@@ -69,7 +69,7 @@ function DiaryRow({ id, ctx }: { id: string; ctx: ModuleCtx }) {
   const before = b ? (loaded ? best(b) : reps(b)) : now;
   const trend = Math.sign(Math.round((now - before) * 10));
   const Icon = trend > 0 ? ArrowUpRight : trend < 0 ? ArrowDownRight : ArrowRight;
-  const t = target(ex, ctx.logs);
+  const t = target(ex, ctx.logs, undefined, undefined, { own: true, profile: ctx.profile, place: ctx.checkin.place });
   const top = Math.max(...a.result.sets.map((s) => s.kg));
   const u = a.result.unit === 'sek' ? ' s' : '';
   const next = t.kg ? `${kgText(t.kg)} ${loadUnit(t.ex).short} × ${t.reps}` : `${t.ex.id !== id ? `${t.ex.name}, ` : ''}${t.reps}${u || ' reps'}`;
@@ -111,7 +111,7 @@ export function WeekExplain({ ctx }: { ctx: ModuleCtx }) {
     ['Volym per muskel', `Målet är ungefär ${goal} hårda set per muskel och vecka – anpassat till ditt mål och dina ${days} gympass. ${under.length ? `Under målet just nu: ${under.slice(0, 6).map((m) => MUSCLE_NAME[m].toLowerCase()).join(', ')}${under.length > 6 ? ' med flera' : ''}.` : 'Alla muskler har nått målet den här veckan.'}`],
     ['Återhämtning', tired.length ? `Tränade senaste dygnen och fortfarande trötta: ${tired.map((m) => MUSCLE_NAME[m].toLowerCase()).join(', ')}. Coachen undviker tunga pass för dem och håller tunga ben och hård löpning minst ett dygn isär.` : 'Inga muskler är tränade hårt de senaste dygnen – inget hindrar ett tungt pass.'],
     ['Plats och utrustning', `Du tränar ${place}. Övningar som kräver något du inte har där byts automatiskt mot en som tränar samma muskler${eq.size ? '' : ' i kroppsvikt'}.`],
-    ['Vikter', 'Dubbel progression: när alla set når toppen av repintervallet ökar vikten ett steg. Två tunga pass i rad sänker vikten 7,5 %, och tre pass utan framsteg ger ett platåtips.'],
+    ['Vikter', 'Dubbel progression: varje set siktar på minst en rep mer än förra gången. När alla set når toppen av repintervallet ökar vikten – ett steg med 0–2 reps kvar, två steg med 3 kvar och från ditt beräknade max med 4 eller fler. Bara färre reps två pass i rad på samma vikt sänker vikten 7,5 %; ett tungt sista set gör det aldrig. Platåtipset kommer när beräknat max stått still tre pass i rad, högst en gång per block.'],
     ['Tid', `Passet kortas till din tid i dagsformen (${ctx.checkin.minutes} min): först set på de sista övningarna, sedan hela övningar – de tunga basövningarna behålls.`],
   ];
   return (

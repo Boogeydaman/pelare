@@ -40,8 +40,19 @@ export interface Profile {
   rehab?: HipRehab;
   /** Start screen: shown when the app starts. Off = skip it; text = your own line, e.g. a goal. */
   splash?: { off?: boolean; text?: string };
+  /** Your settings per gym exercise: own rep range (changedAt: when), weight step per place. */
+  exerciseSettings?: Record<string, ExerciseSetting>;
+  /** Gym muscles you prioritise: focus (more sets) or maintenance (a third). Others are normal. */
+  musclePriority?: Record<string, 'fokus' | 'underhåll'>;
+  /** Rullande A/B/C: the core list for the current block (absent = the standard list from the start). */
+  gymBlock?: GymBlock;
+  /** Deload suggested on signals: accepted for a week (Monday), declined on a day, and when the last one was. */
+  deload?: { week?: string; declined?: string; last?: string };
   createdAt: string;
 }
+
+export interface ExerciseSetting { reps?: [number, number]; changedAt?: string; step?: Partial<Record<Where, number>> }
+export interface GymBlock { startedAt: string; days: Record<'A' | 'B' | 'C', { ex: string; sets: number; pair?: number }[]>; reviewed?: string }
 
 export type HipApproach = 'bakre' | 'sido' | 'framre' | 'okand';
 export type HipFixation = 'cementerad' | 'ocementerad' | 'hybrid' | 'omvand' | 'okand';
@@ -84,6 +95,10 @@ export interface StrengthItem {
   plateau?: string; // a tip when the exercise has stalled
   warmup?: { kg: number; reps: number }[]; // ramp-up sets before the first working set
   load?: string; // how the weight was set when the rep range or load target changed, e.g. "80 % av beräknat max (101 kg)"
+  targets?: number[]; // the least reps per set today (a floor – keep going until 1–2 are left)
+  track?: 'tung'; // a heavy track with its own history (same exercise for volume and fatigue)
+  deload?: boolean; // a deload session: not used to judge progress
+  firstTime?: boolean; // never done before: the reps-left question after the first set is required
 }
 export interface RunSegment { label: string; seconds: number; effort: 'gå' | 'lugnt' | 'hårt' | 'vila' }
 /** One interval in a follow-along workout: work for `seconds` (split per side when sides = 2), then rest. */
@@ -112,9 +127,15 @@ export interface PlannedSession {
 
 // ---------- Logs ----------
 
-export interface SetResult { kg: number; reps: number }
+/** t0/t1: when the set started and ended (ms since 1970), to learn how long sets and rests take. */
+export interface SetResult { kg: number; reps: number; t0?: number; t1?: number }
 /** range: the planned rep range that session (to see when the range changes); rir: reps in reserve on the last set, if known. */
-export interface ExerciseResult { id: string; name: string; sets: SetResult[]; feel?: Feel; unit?: 'sek'; range?: [number, number]; rir?: number }
+export interface ExerciseResult {
+  id: string; name: string; sets: SetResult[]; feel?: Feel; unit?: 'sek'; range?: [number, number]; rir?: number;
+  firstRir?: number; // reps left after the first set, when answered
+  track?: 'tung'; place?: Where; deload?: boolean;
+  restPlan?: number; paired?: boolean; // planned rest (s) and whether it was done in a superset – for the time model
+}
 
 export type LogData =
   | { kind: 'strength'; exercises: ExerciseResult[] }
@@ -136,6 +157,7 @@ export interface SessionLog {
   plan?: PlannedSession; // snapshot, for "Kör igen"
   replaces?: ModuleId; // "Jag tränade något annat i dag": counts as that pillar's session
   pain?: number; // 0–10, pain during the session (hip rehab, pain-monitoring model)
+  form?: Feeling; // the day form when the session was done
   sample?: boolean; // seeded example data
 }
 

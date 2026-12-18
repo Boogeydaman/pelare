@@ -96,8 +96,9 @@ export function DonePage() {
       id: uid(), module: plan.module === 'rest' ? 'other' : plan.module, type: plan.type, title: plan.title,
       startedAt: new Date(startedAt).toISOString(), minutes: Math.max(1, Math.round(((finishedAt ?? Date.now()) - startedAt) / 60000)),
       data: result ?? (plan.module === 'rest' ? { kind: 'other', activity: 'Vila eller promenad' } : undefined), plan,
+      ...(ctx?.checkinSet ? { form: ctx.checkin.feeling } : {}),
     };
-  }, [active]);
+  }, [active, ctx?.checkinSet, ctx?.checkin.feeling]);
 
   const weeks = useMemo(() => {
     if (!ctx || !log) return null;

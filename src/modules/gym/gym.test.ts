@@ -85,15 +85,16 @@ describe('Progression', () => {
     expect(t.reps).toBe(6);
   });
 
-  it('inte på toppen → samma vikt, en rep till', () => {
+  it('inte på toppen → samma vikt, en rep till i varje set', () => {
     const t = target(EX.squat, [log(72, [['squat', 80, [8, 8, 7]]])]);
     expect(t.kg).toBe(80);
-    expect(t.reps).toBe(8);
+    expect(t.targets).toEqual([9, 9, 8]);
   });
 
-  it('två tunga pass i rad → vikten sänks 7,5 %', () => {
-    const t = target(EX.squat, [log(72, [['squat', 80, [5, 5, 4], 3]]), log(168, [['squat', 80, [6, 5, 5], 3]])]);
+  it('två pass i rad med färre reps på samma vikt → vikten sänks 7,5 %', () => {
+    const t = target(EX.squat, [log(72, [['squat', 80, [5, 5, 4], 3]]), log(168, [['squat', 80, [6, 5, 5], 3]]), log(240, [['squat', 80, [7, 6, 6]]])]);
     expect(t.kg).toBe(75);
+    expect(t.note).toMatch(/Två pass i rad med färre reps/);
   });
 
   it('kroppsvikt: toppen nådd → nästa steg i stegen', () => {
@@ -104,7 +105,7 @@ describe('Progression', () => {
   it('kroppsvikt: fortsätter på den svåraste varianten du har gjort', () => {
     const t = target(EX.pushup, [log(72, [['decline_pushup', 0, [10, 9, 9]]]), log(168, [['pushup', 0, [20, 20, 20]]])]);
     expect(t.ex.id).toBe('decline_pushup');
-    expect(t.reps).toBe(10);
+    expect(t.targets).toEqual([11, 10, 10]);
   });
 
   it('ingen historik → kalibrering', () => {
@@ -384,11 +385,11 @@ describe('Justering under passet och stabilare max', () => {
     expect(adjustKg(100, 5, 5, 5, 2.5)).toBeLessThanOrEqual(115); // aldrig mer än 15 %
   });
 
-  it('beräknat max: bästa av de senaste passen inom sex veckor, inte bara en dålig dag', async () => {
+  it('beräknat max: medianen av de tre senaste passen inom sex veckor – en bra eller dålig dag avgör inte', async () => {
     const { recentMax, history } = await import('./planner');
-    const logs = [log(24, [['squat', 70, [6, 6, 6], 3]]), log(24 * 4, [['squat', 80, [8, 8, 8]]]), log(24 * 60, [['squat', 120, [5, 5, 5]]])];
+    const logs = [log(24, [['squat', 70, [6, 6, 6], 3]]), log(24 * 4, [['squat', 80, [8, 8, 8]]]), log(24 * 8, [['squat', 75, [8, 8, 8]]]), log(24 * 60, [['squat', 120, [5, 5, 5]]])];
     const m = recentMax(history(logs, 'squat'));
-    expect(Math.round(m)).toBe(107); // 80 × (1 + 10/30) – det dåliga passet och det gamla från 60 dagar sedan räknas inte
+    expect(Math.round(m)).toBe(100); // median av 84, 107 och 100 – passet från 60 dagar sedan räknas inte
   });
 });
 
@@ -552,6 +553,75 @@ describe('Tiden räcker inte', () => {
   });
 });
 
+describe('Krav 1: ett hårt sista set räknas inte som misslyckat', () => {
+  const at = (h: number, kg: number, reps: number[], rir: number): SessionLog => {
+    const l = log(h, [['squat', kg, reps]]);
+    if (l.data?.kind === 'strength') { l.data.exercises[0].rir = rir; l.data.exercises[0].range = [6, 10]; delete l.data.exercises[0].feel; }
+    return l;
+  };
+  it('10/10/10 med 0 kvar → ett viktsteg; 3 kvar → två steg; 4+ kvar → från beräknat max', () => {
+    expect(target(EX.squat, [at(72, 80, [10, 10, 10], 0)], [6, 10]).kg).toBe(82.5);
+    expect(target(EX.squat, [at(72, 80, [10, 10, 10], 3)], [6, 10]).kg).toBe(85);
+    // 80 × (1 + 14/30) = 117 → 117 / (1 + 8/30) = 92,6 → 92,5
+    expect(target(EX.squat, [at(72, 80, [10, 10, 10], 4)], [6, 10]).kg).toBe(92.5);
+  });
+  it('7/7/7 och sedan 8/8/8 på samma vikt med 0 kvar → ingen sänkning, sikta på 9/9/9', () => {
+    const t = target(EX.squat, [at(72, 80, [8, 8, 8], 0), at(168, 80, [7, 7, 7], 0)], [6, 10]);
+    expect(t.kg).toBe(80);
+    expect(t.targets).toEqual([9, 9, 9]);
+    expect(t.dropped).toBeFalsy();
+  });
+  it('9/8/7, 8/7/6, 7/7/6 på samma vikt (färre totalt två gånger i rad) → −7,5 %', () => {
+    const t = target(EX.squat, [at(72, 80, [7, 7, 6], 1), at(168, 80, [8, 7, 6], 1), at(240, 80, [9, 8, 7], 1)], [6, 10]);
+    expect(t.kg).toBe(75);
+    expect(t.dropped).toBe(true);
+  });
+  it('ett pass med färre reps → samma vikt och samma reps som förra gången', () => {
+    const t = target(EX.squat, [at(72, 80, [8, 7, 6], 1), at(168, 80, [9, 8, 7], 1)], [6, 10]);
+    expect(t.kg).toBe(80);
+    expect(t.targets).toEqual([8, 7, 6]);
+  });
+  it('repmålet visas som ett golv', () => {
+    const p = build(ctx({ logs: [at(72, 80, [8, 8, 7], 1)] }), { type: 'x', title: 'x', slots: [{ ex: 'squat', sets: 3, reps: [6, 10] }] });
+    const it0 = p.content.kind === 'strength' ? p.content.items[0] : undefined;
+    expect(it0?.aim).toBe('80 kg × minst 9, 9, 8');
+    expect(it0?.targets).toEqual([9, 9, 8]);
+  });
+});
+
+describe('Krav 2: repintervallet hör till övningen', () => {
+  const prof = (extra: Partial<Profile> = {}) => profile({ goals: { gym: 'muscle', run: '5k', mobility: 'general' }, enrollments: { ...profile().enrollments, gym: { programId: 'rolling', startedAt: ago(24 * 30) } }, ...extra });
+  const withRange = (l: SessionLog, r: [number, number]) => { if (l.data?.kind === 'strength') l.data.exercises.forEach((e) => { e.range = r; }); return l; };
+  it('Rullande ignorerar mallens repintervall; ändrar du intervallet gäller regeln för nytt intervall en gång', () => {
+    const tpl = { type: 'x', title: 'x', slots: [{ ex: 'squat', sets: 3, reps: [3, 5] as [number, number] }] };
+    const logs = [withRange(log(72, [['squat', 80, [8, 8, 8]]]), [6, 10])];
+    const p = build(ctx({ profile: prof(), logs }), tpl);
+    const it0 = p.content.kind === 'strength' ? p.content.items[0] : undefined;
+    expect(it0?.reps).toEqual([6, 10]);
+    expect(it0?.load).toBeUndefined();
+    const mine = prof({ exerciseSettings: { squat: { reps: [8, 12], changedAt: ago(24) } } });
+    const q = build(ctx({ profile: mine, logs }), tpl);
+    const it1 = q.content.kind === 'strength' ? q.content.items[0] : undefined;
+    expect(it1?.reps).toEqual([8, 12]);
+    expect(it1?.note).toMatch(/Nytt repintervall/);
+  });
+  it('tunga dagar i fasta program är ett eget spår med egen historik', () => {
+    const tpl = { type: 'x', title: 'x', slots: [{ ex: 'squat', sets: 3, reps: [4, 4] as [number, number] }] };
+    const logs = [withRange(log(72, [['squat', 80, [10, 10, 10]]]), [6, 10])];
+    const p = build(ctx({ logs }), tpl);
+    const it0 = p.content.kind === 'strength' ? p.content.items[0] : undefined;
+    expect(it0?.name).toBe('Knäböj med skivstång (tung)');
+    expect(it0?.track).toBe('tung');
+    expect(it0?.note).toMatch(/Tungt spår/);
+  });
+  it('viktsteget går att ändra per övning och plats', () => {
+    const mine = profile({ exerciseSettings: { db_press: { step: { gym: 2.5 } } } });
+    const logs = [log(72, [['db_press', 30, [10, 10, 10]]])];
+    expect(target(EX.db_press, logs, undefined, undefined, { profile: mine, place: 'gym' }).kg).toBe(32.5);
+    expect(target(EX.db_press, logs, undefined, undefined, { profile: mine, place: 'home' }).kg).toBe(32);
+  });
+});
+
 describe('Rullande: dina övningar och en jämn vecka', () => {
   const prof = (pid: string) => ({ goals: { gym: 'muscle', run: '5k', mobility: 'general' }, daysPerWeek: 6, gymDays: 3, places: ['gym'], homeEquipment: [],
     enrollments: { gym: { programId: pid, startedAt: '2026-11-01T10:00:00' } }, createdAt: '2026-10-01' }) as unknown as Profile;
@@ -567,13 +637,13 @@ describe('Rullande: dina övningar och en jämn vecka', () => {
     expect(ids).toContain('db_press');
     expect(ids).not.toContain('bench');
     expect(p.reasons.some((r) => /Dina övningar/.test(r.text))).toBe(true);
-    // A warm-up lunge never takes a squat's place, and a heavy leg lift keeps the session's rep range.
+    // A warm-up lunge never takes a squat's place, and the rep range is the exercise's own (krav 2).
     const tb = PROGRAM_BY_ID.totalbody.sessions[0];
     const q = build(at('rolling', 90, [log(2, ['multi_lunge']), log(5, ['multi_lunge']), log(9, ['hack_squat']), log(12, ['hack_squat'])]), tb);
     const items = q.content.kind === 'strength' ? q.content.items : [];
     expect(items[0].id).toBe('multi_lunge');
     expect(items[1].id).toBe('hack_squat');
-    expect(items[1].reps).toEqual([5, 5]);
+    expect(items[1].reps).toEqual([6, 10]);
   });
 
   it('avslutning för muskler som ligger efter när tiden räcker – aldrig när den inte gör det', () => {
