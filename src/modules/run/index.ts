@@ -7,7 +7,7 @@ import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from '.
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
-import { HARD_TYPES, STAGES, afterProgram, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
+import { HARD_TYPES, LONG_HARD_MIN, STAGES, afterProgram, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
 import { fmtPaceS } from './pace';
 
 const PROGRAMS: ProgramOption[] = [
@@ -187,7 +187,8 @@ export const run: TrainingModule = {
 
   library: { title: 'Passtyper', groups: ['Grund', 'Kvalitet', 'Test'], items: TYPES },
   describe: (l) => (km(l) ? `${fmt1(km(l))} km · ${l.minutes} min` : `${l.minutes} min`),
-  load: (l) => ({ legs: HARD_TYPES.includes(l.type) ? 0.8 : 0.4, hard: HARD_TYPES.includes(l.type) }),
+  // A long run is hard from 50 minutes; shorter it is an easy run in calm tempo, a little longer than usual.
+  load: (l) => { const hard = HARD_TYPES.includes(l.type) && !(l.type === 'long' && l.minutes < LONG_HARD_MIN); return { legs: hard ? 0.8 : 0.4, hard }; },
 
   Player: RunPlayer,
   ProgressExtra: RunStats,

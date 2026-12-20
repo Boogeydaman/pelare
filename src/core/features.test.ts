@@ -187,7 +187,8 @@ describe('Efter höftprotes', () => {
   });
 
   it('före operationen: prehab 3 gånger i veckan och fria stretchar', () => {
-    const p = hip('2026-12-20');
+    // Always in the future (the phase is read at the real date for gymDaysOf): prehab.
+    const p = hip(new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10));
     const { tpl } = hipTemplate(at(p));
     expect(tpl.type.startsWith('hip0_')).toBe(true);
     expect(gymDaysOf(p)).toBe(3);

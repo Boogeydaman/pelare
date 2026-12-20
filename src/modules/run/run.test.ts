@@ -18,6 +18,27 @@ const ctx = (goal: Profile['goals']['run'], logs: SessionLog[], minutes = 60): M
 });
 
 describe('Löpning', () => {
+  it('långpasset växer från där du är – det fastnar inte på en lugn runda när passen varit korta', () => {
+    // Friday; this week an easy run and intervals, the weeks before only 25-minute easy runs.
+    const logs = [run(2, 'intervals', 25), run(4, 'easy', 25), run(9, 'easy', 25), run(11, 'easy', 25), run(16, 'easy', 25)];
+    const s = next(ctx('5k', logs));
+    expect(s.type).toBe('long');
+    expect(s.minutes).toBe(27); // 10 % longer than the longest, 25 → 27, walk included
+    // Each week's long run becomes the next one's base: over six weeks it keeps growing.
+    let all = logs, last = s.minutes;
+    for (let w = 1; w <= 6; w++) {
+      all = [...all, run(0, 'long', last)].map((l) => ({ ...l, startedAt: new Date(new Date(l.startedAt).getTime() - 7 * 864e5).toISOString() }));
+      all = [...all, run(4, 'easy', 25), run(2, 'intervals', 25)];
+      const n = next(ctx('5k', all));
+      expect(n.type, `vecka ${w}`).toBe('long');
+      expect(n.minutes, `vecka ${w}`).toBeGreaterThan(last);
+      last = n.minutes;
+    }
+    expect(last).toBeGreaterThanOrEqual(40);
+    // Only 25 minutes today: too short to be longer than the usual run – the long run waits.
+    expect(next(ctx('5k', logs, 25)).type).not.toBe('long');
+  });
+
   it('skadevakt: längsta passet 8 km/48 min → inget förslag över 52 min', () => {
     const logs = [run(5, 'easy', 48, 8)];
     const g = guard(profile('10k'), logs, NOW);

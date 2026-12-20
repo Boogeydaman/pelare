@@ -7,6 +7,10 @@ import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, we
 
 const DAY = 864e5;
 export const HARD_TYPES = ['intervals', 'tempo', 'long', 'test'];
+/** A long run counts as a hard session from this many minutes (walk included). */
+export const LONG_HARD_MIN = 50;
+/** The 5 km programme's long run stops growing here (walk included): enough endurance for 5 km, and an easy session. */
+export const LONG_MAX_5K = 45;
 
 /**
  * Walk-run stages: run minutes, walk minutes, repetitions. One step per session that did not feel heavy,
@@ -87,13 +91,22 @@ export function easy(minutes: number, g: Guard): PlannedSession {
   ]);
 }
 
-export function long(g: Guard, timeMin: number): PlannedSession | null {
+/**
+ * The week's long run: 10 % longer than your longest run of the last 30 days (the spike guard [19]), so it
+ * grows a little every week. It used to need 30 minutes of running – but with only shorter easy runs the
+ * longest never grew, and the long run never came. Now it starts where you are; it waits only when today's
+ * time is too short for it to be longer than an easy run.
+ */
+export function long(g: Guard, timeMin: number, cap = Infinity): PlannedSession | null {
   if (g.assumed) return null;
-  const m = Math.min(g.maxMin, timeMin) - 5;
-  if (m < 30) return null;
+  const m = Math.min(g.maxMin, timeMin, cap) - 5;
+  if (m < 20 || (m + 5 <= g.longestMin && m + 5 < cap)) return null;
+  const capped = timeMin < Math.min(g.maxMin, cap);
   return plan('long', 'Långpass', [seg('Gå igång', 3, 'gå'), seg('Långpass, lugnt', m, 'lugnt'), seg('Gå ner i varv', 2, 'gå')], `${m} min lugnt`, [
-    'Veckans längsta pass bygger uthållighet – lugnt hela vägen.',
-    `Ökar i små steg och stannar inom skadevakten: högst ${g.maxMin} min [19].`,
+    'Veckans längsta pass bygger uthållighet – lugnt hela vägen, du ska kunna prata.',
+    capped ? `Du har ${timeMin} min i dag. Med mer tid blir långpasset upp till ${Math.min(g.maxMin, cap)} min – det är så det växer.`
+      : m + 5 >= cap ? `${cap} min räcker gott för 5 km – längre än så behövs inte, och passet förblir lugnt.`
+      : `Ungefär 10 % längre än ditt längsta pass senaste 30 dagarna (${g.longestMin} min) – så växer det lite varje vecka utan att slita [19].`,
   ]);
 }
 
@@ -175,7 +188,7 @@ function nextSession(ctx: ModuleCtx): PlannedSession {
   // Minimum week: the intervals first, then the long run – the two sessions that keep fitness best.
   const minW = isMinWeek(ctx.profile, ctx.now);
   if (goal !== 'start' && base >= 3 && (week.length >= 1 || minW) && !week.some((l) => l.type === 'intervals')) return intervals(intervalsDone);
-  const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
+  const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, goal === '5k' ? LONG_MAX_5K : Infinity) : null;
   if (lp) return lp;
   return easy(Math.round(Math.max(20, g.longestMin * 0.7)), g);
 }
@@ -464,7 +477,7 @@ export function weekSwaps(ctx: ModuleCtx, today: PlannedSession): RunSwap[] {
     const week = runs(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
     const intervalsDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
     if (id !== 'start' && !week.some((l) => l.type === 'intervals')) out.push(intervals(intervalsDone));
-    const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes) : null;
+    const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, id === '5k' ? LONG_MAX_5K : Infinity) : null;
     if (lp) out.push(lp);
     out.push(easy(Math.round(Math.max(20, g.longestMin * 0.7)), g));
   }
