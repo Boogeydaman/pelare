@@ -186,16 +186,27 @@ export const ARTICLES: Article[] = [
         'Långpasset växer ungefär 10 % i veckan, med en lättare vecka var fjärde vecka, och sista veckan springer du distansen. Skadevakten gäller alltid: säger programmet mer än 10 % över ditt längsta pass senaste månaden, är det skadevakten som bestämmer [19].',
       ] },
       { h: '80/20', p: [
-        'Ungefär 80 % av löptiden i pratbart tempo och 20 % hårdare ger lite bättre kondition än andra fördelningar [17]. Lugna pass bygger uthålligheten utan att slita.',
+        'Ungefär 80 % av löptiden i pratbart tempo och 20 % hårdare, räknat i minuter. Det är sund praxis för motionärer: fler lugna minuter ger mer volym med mindre trötthet. Forskningen [17] gällde idrottare och främst korta studier, så se det som en tumregel, inte ett bevis.',
       ] },
       { h: 'Ett hårt pass räcker', p: [
-        'Ett intervallpass i veckan, till exempel 4 × 4 minuter nära maxpuls, höjer syreupptagningen mer än lika mycket måttlig löpning [18]. Nybörjare börjar med kortare intervaller.',
+        'Ett intervallpass i veckan, till exempel 4 × 4 minuter hårt men jämnt – ansträngning 8–9 av 10 – höjer syreupptagningen mer än lika mycket måttlig löpning [18]. Nybörjare börjar med kortare intervaller.',
       ] },
       { h: 'Vilodag mellan löppassen', p: [
         'Hjärta och lungor anpassar sig snabbt, men senor, ben och brosk tar veckor till månader. Därför föreslår Pelare aldrig löpning tre dagar i rad, och dagen efter ett löppass blir det något annat om veckan ryms ändå. Det är dagarna utan löpning som gör dig tålig för nästa pass.',
       ] },
       { h: 'Rätt tempo', p: [
-        'Ditt tempo räknas från ett 5 km-test eller dina GPS-rundor: lugna pass klart långsammare än tävlingsfart, tempopass strax långsammare och intervaller runt 5 km-fart – samma upplägg som de vanliga tempotabellerna för löpare. Mätaren på löpskärmen visar grönt när du ligger rätt.',
+        'Ditt tempo räknas från ett 5 km-test, ett lopp eller testpass du markerat, eller ett 12-minuterstest – aldrig från vanliga träningsrundor, som sällan är fullt ut och ger för långsamma zoner. Lugna pass minst 28 % långsammare än 5 km-fart och gärna ännu lugnare, tempopass 5–9 % långsammare och intervaller runt 5 km-fart, i linje med Daniels tempotabeller. Mätaren på löpskärmen visar grönt när du ligger rätt.',
+        'På lugna pass säger rösten bara till när du springer för fort, aldrig för sakta, och den är tyst i branta uppförsbackar. Tempot är ett medel över en minut, så en kort spurt eller en dålig GPS-sekund ger inget utrop.',
+      ] },
+      { h: 'Hur säkra är reglerna?', p: [
+        'Mest lugnt, 80/20 – nivå D/H: sund praxis för motionärer. Fler lugna minuter ger mer volym med mindre trötthet [17].',
+        'Skadevakten, 10 % per pass – nivå C: mätt i km bland löpare med klocka. Appen använder löpminuter och gäller även nybörjare [19].',
+        '4 × 4 min – nivå B: studien styrde intensiteten med puls. Appen styr med tempo och känsla [18].',
+        'Smärtreglerna – nivå B/H: bygger på en randomiserad studie i senrehabilitering, förenklad och försiktigare [83].',
+        'Kombinerad träning – nivå A/B: metaanalys om muskeltillväxt och en randomiserad studie om tid mellan passen [77][16].',
+        'Intensitet i Underhåll – nivå C: små träningsstudier om att behålla konditionen [82].',
+        'Ansträngning × minuter – nivå H: etablerad metod för att mäta träningsbelastning [84].',
+        'Tempozonerna – nivå H: lugnt minst 28 % långsammare än 5 km-tempot, i linje med Daniels.',
       ] },
       { h: 'Öka försiktigt', p: [
         'Det enskilda pass som sticker ut är farligast. Mer än 10 % längre än ditt längsta pass senaste månaden ökar skaderisken [19], så långpasset växer i små steg.',
@@ -204,7 +215,7 @@ export const ARTICLES: Article[] = [
         'Styrketräning förbättrar löpekonomin [20], och löpning hindrar inte muskeltillväxt eller styrka nämnvärt [15]. Därför finns minst två styrkepass i veckan även när löpning är målet.',
       ] },
     ],
-    sources: [15, 17, 18, 19, 20, 33, 34, 35, 36, 37],
+    sources: [15, 16, 17, 18, 19, 20, 33, 34, 35, 36, 37, 77, 82, 83, 84],
   },
   {
     id: 'rorlighet', group: 'Pelarna', topic: 'mobility', minutes: 3, kicker: 'Rörlighet',

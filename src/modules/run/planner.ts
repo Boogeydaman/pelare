@@ -4,6 +4,7 @@ import { weekStart } from '../../core/format';
 import type { CheckIn, PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
 import { RUN, RUN_WALK } from './config';
 import { painState } from './pain';
+import { fiveKPace } from './pace';
 import type { ModuleCtx } from '../types';
 import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
 
@@ -307,6 +308,9 @@ export function next(ctx: ModuleCtx): PlannedSession {
   if (ps.mode === 'bike') return bike(Math.min(ctx.checkin.minutes, Math.max(20, s.minutes)), [ps.text!, ...care.map((c) => c.text)]);
   if (ps.hardLocked && s.effort === 'hårt') { const g = guard(ctx.profile, ctx.logs, ctx.now); s = easy(easyMinutes(ctx, g), g); }
   if (ps.text || care.length) s = { ...s, reasons: [...(ps.text ? [{ text: ps.text }] : []), ...care, ...s.reasons] };
+  // Krav 4: no test to set the pace zones from – suggest a 12-minute test within two weeks.
+  if (s.effort === 'hårt' && s.type !== 'test' && !fiveKPace(ctx))
+    s = { ...s, reasons: [...s.reasons, { text: 'Gör gärna ett 12-minuterstest inom två veckor (Löpning → Test): då får du tempozoner för de hårda passen. Lugna pass styrs alltid av att du kan prata.' }] };
   return withProgramDone(ctx, s);
 }
 
@@ -603,7 +607,7 @@ export function afterProgram(ctx: ModuleCtx): { finished: boolean; soon: boolean
     fast: (why: string): NextStep => ({ id: '5k', title: id === '5k' ? 'Ett block till: Snabbare 5 km' : 'Snabbare 5 km', why }),
     d10: { id: '10k', title: 'Dina första 10 km', why: 'Mer uthållighet: långpasset växer från 35 till 55 minuter på 8 veckor, med tempo och intervaller varannan vecka. Grunden gör också din 5 km snabbare.' },
     d15: { id: '15k', title: 'Dina första 15 km', why: 'Nästa distans: långpasset växer från 55 till 90 minuter på 10 veckor, med en lättare vecka var fjärde.' },
-    d20: { id: '20k', title: 'Dina första 20 km', why: 'Nästan halvmara: fyra pass i veckan och ett långpass upp mot två timmar på 12 veckor.' },
+    d20: { id: '20k', title: 'Dina första 20 km', why: 'Längre än så: fyra pass i veckan och ett långpass upp mot två timmar på 12 veckor. Sista veckan springer du 20 km.' },
     keep: { id: 'maintain', title: 'Underhåll', why: 'Två lugna pass i veckan håller formen när livet är fullt – du kan gå tillbaka till ett program när du vill.' },
   };
   const steps: NextStep[] = id === 'start' ? [

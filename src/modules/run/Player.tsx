@@ -12,6 +12,7 @@ import { fmtKm, fmtPace, useGps, type GpsStatus } from './gps';
 import { useCtx } from '../../core/ctx';
 import { fmtPaceS, paceZones, zonePosition, type Zone } from './pace';
 import { segStats } from './planner';
+import { PACE } from './config';
 
 const EFFORT_TEXT: Record<RunSegment['effort'], string> = {
   'hårt': 'Hårt – ungefär 8 av 10', 'gå': 'Gå', 'vila': 'Lugnt, återhämta dig', 'lugnt': 'Pratbart tempo',
@@ -105,7 +106,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     if (elapsed - segStart > 20000) return;
     const z = gpsOn ? zoneFor(plan.type, sg, zones) : null;
     beep(2, 880, 120);
-    speak(`${sg.label}, ${sayMin(sg.seconds)}.${z ? ` Sikta på ${sayPace(z[0])} till ${sayPace(z[1])} per kilometer.` : sg.effort === 'gå' ? '' : sg.effort === 'hårt' ? ' Hårt nu.' : ' Pratbart tempo.'}`);
+    speak(`${sg.label}, ${sayMin(sg.seconds)}.${z && sg.effort === 'lugnt' && plan.type !== 'test' ? ` Pratbart tempo, inte fortare än ${sayPace(z[0])} per kilometer.` : z ? ` Sikta på ${sayPace(z[0])} till ${sayPace(z[1])} per kilometer.` : sg.effort === 'gå' ? '' : sg.effort === 'hårt' ? ' Hårt nu.' : ' Pratbart tempo.'}`);
     zoneState.current = { status: 'unknown', since: Date.now(), said: Date.now() };
   };
   // Pace zone: say it when you drift out of the green (and stay out ~20 s), and confirm now and then when you are in it.
@@ -119,7 +120,8 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     if (started && !paused && zone && gps.pace !== null && fresh && st.last) {
       const dt = Math.min(5, (t - st.last) / 1000);
       const x = zonePosition(gps.pace, zone);
-      if (Math.abs(x) <= 1) st.green += dt; else if (x < 0) st.fast += dt; else st.slow += dt;
+      // Easy has no slow end (krav 4): slower than the zone counts as in it.
+      if (Math.abs(x) <= 1 || (x > 0 && seg?.effort === 'lugnt' && plan.type !== 'test')) st.green += dt; else if (x < 0) st.fast += dt; else st.slow += dt;
     }
     st.last = started && !paused ? t : 0;
   });
@@ -132,7 +134,9 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     if (gps.lastFix && Date.now() - gps.lastFix > 20000) return; // stale – the app was asleep
     const x = zonePosition(gps.pace, zone);
     const z = zoneState.current;
-    const status = Math.abs(x) <= 1 ? 'green' : x < -1.3 ? 'fast' : x > 1.3 ? 'slow' : z.status;
+    // Krav 4: easy runs – only "too fast", never "too slow", and quiet uphill (over 4 %) where the pace drops anyway.
+    const status = paceStatus(x, z.status, !!seg && seg.effort === 'lugnt' && plan.type !== 'test', gps.grade);
+    if (status === null) return;
     const now = Date.now();
     if (status !== z.status) { z.status = status; z.since = now; return; }
     const held = now - z.since, quiet = now - z.said;
@@ -295,6 +299,16 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
 }
 
 /** Target pace for this part of the session, from your own zones. */
+/**
+ * Krav 4: what the voice reacts to. Easy runs: only "too fast" – slower counts as fine, and uphill over 4 %
+ * the voice is quiet (null). Tempo and intervals: both ways. x from zonePosition; prev keeps the in-between band.
+ */
+export function paceStatus(x: number, prev: string, easyRun: boolean, grade: number | null): string | null {
+  if (easyRun && grade !== null && grade > PACE.uphill) return null;
+  const raw = Math.abs(x) <= 1 ? 'green' : x < -1.3 ? 'fast' : x > 1.3 ? 'slow' : prev;
+  return easyRun && raw === 'slow' ? 'green' : raw;
+}
+
 function zoneFor(type: string, seg: RunSegment, z: ReturnType<typeof paceZones>): Zone | null {
   if (!z || seg.seconds < 60) return null;
   if (seg.effort === 'lugnt') return type === 'test' ? [z.easy[0] * 0.97, z.easy[1]] : z.easy;

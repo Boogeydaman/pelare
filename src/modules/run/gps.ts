@@ -4,7 +4,7 @@ import { registerPlugin } from '@capacitor/core';
 import { useEffect, useRef, useState } from 'react';
 import { NATIVE } from '../../core/native';
 
-export interface Fix { lat: number; lon: number; acc: number; t: number }
+export interface Fix { lat: number; lon: number; acc: number; t: number; alt?: number | null }
 
 const R = 6371000;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -19,7 +19,7 @@ export function haversine(a: Fix, b: Fix): number {
 export class Track {
   meters = 0;
   last?: Fix;
-  private recent: { t: number; m: number }[] = [];
+  private recent: { t: number; m: number; alt?: number | null }[] = [];
 
   constructor(meters = 0) { this.meters = meters; }
 
@@ -38,22 +38,31 @@ export class Track {
     if (d < Math.max(3, Math.min(f.acc, last.acc) * 0.4)) return false; // standing still / jitter
     this.meters += d;
     this.last = f;
-    this.recent.push({ t: f.t, m: this.meters });
-    this.recent = this.recent.filter((x) => f.t - x.t <= 45000);
+    this.recent.push({ t: f.t, m: this.meters, alt: f.alt });
+    this.recent = this.recent.filter((x) => f.t - x.t <= 65000);
     return true;
   }
 
-  /** Current pace in seconds per km over the last ~30–45 s, or null. */
+  /** Current pace in seconds per km, a moving average over the last 60 s (krav 4), or null. */
   pace(now: number): number | null {
-    const r = this.recent.filter((x) => now - x.t <= 45000);
+    const r = this.recent.filter((x) => now - x.t <= 60000);
     if (r.length < 2) return null;
     const m = r[r.length - 1].m - r[0].m, s = (r[r.length - 1].t - r[0].t) / 1000;
     if (m < 20 || s < 10) return null;
     return (s / m) * 1000;
   }
+
+  /** Krav 4: the slope over the last 60 s (0.04 = 4 % uphill) when the fixes have altitude, else null. */
+  grade(now: number): number | null {
+    const r = this.recent.filter((x) => now - x.t <= 60000 && typeof x.alt === 'number');
+    if (r.length < 2) return null;
+    const m = r[r.length - 1].m - r[0].m;
+    if (m < 50) return null;
+    return ((r[r.length - 1].alt as number) - (r[0].alt as number)) / m;
+  }
 }
 
-type Location = { latitude: number; longitude: number; accuracy: number; time: number | null };
+type Location = { latitude: number; longitude: number; accuracy: number; time: number | null; altitude?: number | null };
 interface BgGeo {
   addWatcher(o: Record<string, unknown>, cb: (l?: Location, e?: { code?: string }) => void): Promise<string>;
   removeWatcher(o: { id: string }): Promise<void>;
@@ -95,12 +104,12 @@ export function useGps(enabled: boolean, active: boolean, storageKey: string) {
         requestPermissions: true, stale: false, distanceFilter: 0,
       }, (l, e) => {
         if (e) { setStatus(e.code === 'NOT_AUTHORIZED' ? 'denied' : 'unavailable'); return; }
-        if (l) onFix({ lat: l.latitude, lon: l.longitude, acc: l.accuracy, t: l.time ?? Date.now() });
+        if (l) onFix({ lat: l.latitude, lon: l.longitude, acc: l.accuracy, t: l.time ?? Date.now(), alt: l.altitude });
       }).then((id) => { if (gone) BackgroundGeolocation.removeWatcher({ id }); else stop = () => { BackgroundGeolocation.removeWatcher({ id }); }; })
         .catch(() => setStatus('unavailable'));
     } else if ('geolocation' in navigator) {
       const id = navigator.geolocation.watchPosition(
-        (p) => onFix({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: p.timestamp }),
+        (p) => onFix({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: p.timestamp, alt: p.coords.altitude }),
         (e) => setStatus(e.code === e.PERMISSION_DENIED ? 'denied' : 'searching'),
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
       );
@@ -113,6 +122,7 @@ export function useGps(enabled: boolean, active: boolean, storageKey: string) {
     status,
     meters: track.current.meters,
     pace: track.current.pace(Date.now()),
+    grade: track.current.grade(Date.now()),
     lastFix: track.current.last?.t ?? null, // time of the latest GPS fix (ms)
     clear: () => { try { localStorage.removeItem(key); } catch { /* ignore */ } },
   };

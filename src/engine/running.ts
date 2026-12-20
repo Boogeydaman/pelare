@@ -120,7 +120,7 @@ export function buildRun(
   if (total(steps) > limit) return null;
   return {
     kind: 'run', runKind: 'interval', steps, minutes: total(steps),
-    intensityText: `Intervallerna ska vara hårda: 90–95 % av maxpuls, ungefär 8 av 10 i ansträngning. ${work} min per intervall.`,
+    intensityText: `Intervallerna ska vara hårda men jämna: ansträngning 8–9 av 10, du kan säga enstaka ord. ${work} min per intervall.`,
   };
 }
 

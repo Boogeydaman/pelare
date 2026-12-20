@@ -6,6 +6,9 @@ import { STAGES, guard, next, runLevel, runMin, segStats, stage, walkRun, walkRu
 import { MODULE, MODULE_LIST } from '../registry';
 import { coach } from '../../core/coach';
 import { painState } from './pain';
+import { fiveKPace, paceZones } from './pace';
+import { paceStatus } from './Player';
+import { RULES } from '../../engine/rules';
 
 const DAY = 864e5;
 const NOW = new Date('2026-11-20T17:00:00');
@@ -192,5 +195,43 @@ describe('Krav 8: gå-spring med tak per vecka och vilodag', () => {
       if (before > 60) expect(weeks[w], `vecka ${w + 1}`).toBeLessThanOrEqual(before * 1.3);
       else expect(weeks[w] - before, `vecka ${w + 1}`).toBeLessThanOrEqual(30);
     }
+  });
+});
+
+describe('Krav 4: lugnt tempo, 5 km-tempot och rösten', () => {
+  const test5 = (min: number) => ({ id: 't', module: 'run' as const, testId: '5k', value: min, unit: 'min', date: ago(10) });
+  it('med 5 km-tempo 5:30/km är den lugna zonen 7:00/km eller långsammare, tempo 5–9 %', () => {
+    const z = paceZones({ ...ctx(profile('5k'), []), tests: [test5(27.5)] })!;
+    expect(z.easy[0]).toBeGreaterThanOrEqual(420);
+    expect(z.tempo[0] / 330).toBeCloseTo(1.05, 2);
+    expect(z.tempo[1] / 330).toBeCloseTo(1.09, 2);
+  });
+
+  it('ett vanligt lugnt pass på 6 km ändrar aldrig 5 km-tempot – ett markerat testpass gör det, en GPS-glitch inte', () => {
+    const easyRun: SessionLog = { ...log(3, 'easy', 30), data: { kind: 'run', runMin: 30, longestRun: 30, distanceKm: 6, segmentsDone: 3 } };
+    expect(fiveKPace(ctx(profile('5k'), [easyRun]))).toBeNull();
+    const testRun: SessionLog = { ...log(3, 'test', 25), data: { kind: 'run', runMin: 25, longestRun: 0, distanceKm: 5, segmentsDone: 3, splits: [300, 300, 300, 300, 300] } };
+    expect(fiveKPace(ctx(profile('5k'), [testRun]))!.p5).toBeCloseTo(300, 0);
+    const glitch: SessionLog = { ...testRun, data: { ...testRun.data, splits: [300, 240, 300, 300, 300] } as SessionLog['data'] };
+    expect(fiveKPace(ctx(profile('5k'), [glitch]))).toBeNull();
+    const cooper = { id: 'c', module: 'run' as const, testId: 'cooper', value: 2400, unit: 'm', date: ago(20) };
+    expect(fiveKPace({ ...ctx(profile('5k'), []), tests: [cooper] })!.source).toMatch(/12-minuters/);
+  });
+
+  it('på ett lugnt pass säger rösten aldrig "för långsamt", och är tyst i uppförsbacke', () => {
+    for (const x of [1.5, 3, 10]) expect(paceStatus(x, 'green', true, null)).not.toBe('slow');
+    expect(paceStatus(-3, 'green', true, null)).toBe('fast');
+    expect(paceStatus(-3, 'green', true, 0.06)).toBeNull();
+    expect(paceStatus(3, 'green', false, null)).toBe('slow');
+  });
+});
+
+describe('Krav 9: ärliga texter', () => {
+  it('ingen text om puls i löpdelen, och 20 km kallas inte halvmara', () => {
+    const texts = JSON.stringify([MODULE.run.library, MODULE.run.programs, RULES.intervals, RULES.distribution]);
+    // Heart rate only where it says the app does not measure it.
+    expect(texts.replace(/Studien styrde (intensiteten )?med puls/g, '')).not.toMatch(/puls|zon 2/i);
+    expect(texts).not.toMatch(/halvmara/i);
+    expect(RULES.distribution.level).toBe('D');
   });
 });

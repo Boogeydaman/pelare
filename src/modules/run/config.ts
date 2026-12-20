@@ -26,3 +26,6 @@ export const RUN_PAIN = { ok: 3, bike: 4, none: 6, careDays: 14 };
 
 /** Krav 8: walk-run. At most `stepsPerWeek` steps up per 7 days; a step needs effort ≤ maxEffort and pain ≤ maxPain. */
 export const RUN_WALK = { stepsPerWeek: 3, maxEffort: 6, maxPain: 3, backDays: 14 };
+
+/** Krav 4: zones in share slower than 5 km pace; GPS filter; the voice. */
+export const PACE = { easy: 0.28, tempo: [0.05, 0.09] as [number, number], glitch: 0.15, windowSec: 60, uphill: 0.04 };
