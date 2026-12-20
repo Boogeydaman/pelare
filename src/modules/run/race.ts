@@ -96,7 +96,10 @@ export function raceFit(profile: Profile, logs: SessionLog[], now: Date, at: { i
   const index = at.index ?? programProgress(profile, logs, now).index;
   const weeks = DISTANCE[id].weeks.length;
   const raceMin = raceMinutes(id, logs);
-  const longest = Math.max(0, ...runs(logs).filter((l) => now.getTime() - new Date(l.startedAt).getTime() <= RUN.spikeDays * DAY).map(longestRun));
+  const logged = Math.max(0, ...runs(logs).filter((l) => now.getTime() - new Date(l.startedAt).getTime() <= RUN.spikeDays * DAY).map(longestRun));
+  // No runs logged yet: start from this week's planned long run.
+  const planned = plannedLongs(id, logs)[Math.min(index, weeks - 1)];
+  const longest = logged || (typeof planned === 'number' ? planned : 30);
   const need = Math.ceil(raceMin / RUN.race.max);
   const grow = longest > 0 && longest < need ? Math.ceil(Math.log(need / longest) / Math.log(RUN.spike)) : 0;
   const weeksNeeded = Math.max(weeks - index, grow + 1);
