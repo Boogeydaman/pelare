@@ -15,7 +15,8 @@ import { OptionList, Primary, Segmented, Sheet } from '../shared/ui/kit';
 import { GOAL_OPTIONS } from './Onboarding';
 import { SplashSettings } from './Splash';
 import { HipRehabSettings } from '../modules/gym/HipRehab';
-import { gymDaysOf, gymProgramFor, runsPerWeekOf, weekFit } from '../modules/common';
+import { gymDaysOf, gymProgramFor, mainGoal, runningActive, runsPerWeekOf } from '../modules/common';
+import { weekProposal } from '../modules/hybrid';
 import { WEEKDAYS } from '../core/week';
 
 type Edit = keyof Goals | 'days' | 'weekdays' | 'places' | 'equipment' | 'reset' | null;
@@ -63,7 +64,8 @@ export function Settings() {
           <Row kind="gym" title="Gympass per vecka" right={String(gymDaysOf(p))} onClick={() => setEdit('days')} />
           <Row kind="run" title="Löppass per vecka" right={`${runsPerWeekOf(p)} (löpprogrammet)`} to="/lopning/program" />
           <p className="border-t border-rule py-3 text-[14px] text-ink2">Totalt {gymDaysOf(p) + runsPerWeekOf(p)} pass i veckan. Byter du löpprogram följer antalet löppass med, och gympassen ligger kvar.</p>
-          {weekFit(p) && <p className="rounded-2xl px-4 py-3 text-[14px] leading-snug" style={{ background: 'rgb(var(--gym) / 0.12)' }}>{weekFit(p)}</p>}
+          {runningActive(p) && <Row title="Huvudmål" right={mainGoal(p) === 'run' ? 'Löpning' : 'Muskler'} onClick={() => void saveProfile({ ...p, mainGoal: mainGoal(p) === 'run' ? 'muscle' : 'run' })} />}
+          {weekProposal(p) && <p className="rounded-2xl px-4 py-3 text-[14px] leading-snug" style={{ background: 'rgb(var(--gym) / 0.12)' }}><span className="font-medium">Förslag på vecka ({mainGoal(p) === 'run' ? 'huvudmål löpning' : 'huvudmål muskler'}):</span> {weekProposal(p)!.text} {mainGoal(p) === 'run' ? 'Benmålen i gymmet är 60 % av de vanliga.' : 'Högst tre löppass i veckan, högst ett hårt.'}</p>}
           <Row title="Träningsdagar" right={p.trainingDays?.length ? [...p.trainingDays].sort().map((d) => WEEKDAYS[d]).join(', ') : 'Automatiskt'} onClick={() => setEdit('weekdays')} />
           <Row title="Var du tränar" right={p.places.map((x) => (x === 'gym' ? 'Gym' : 'Hemma')).join(', ')} onClick={() => setEdit('places')} />
           {p.places.includes('home') && <Row title="Utrustning hemma" right={p.homeEquipment.length ? `${p.homeEquipment.length} saker` : 'Ingen'} onClick={() => setEdit('equipment')} />}

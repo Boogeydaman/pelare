@@ -6,7 +6,10 @@ import { DISTANCE, STAGES, easyShare, intervals, runIsHard, sessionLoad, guard, 
 import { MODULE, MODULE_LIST } from '../registry';
 import { coach } from '../../core/coach';
 import { painState } from './pain';
-import { bodyPartFatigue, fatigue } from '../gym/planner';
+import { abcTemplate, bodyPartFatigue, fatigue, lightLegs, muscleTargets } from '../gym/planner';
+import { EX } from '../gym/exercises';
+import { mainGoal, runsPerWeekOf } from '../common';
+import { weekProposal } from '../hybrid';
 import { TIRED_AT } from '../gym/config';
 import type { RunSegment } from '../../core/types';
 import { easyPace, plannedLongs, programProgress, raceFit, raceMinutes } from './race';
@@ -326,5 +329,64 @@ describe('Krav 6: belastning = ansträngning × minuter, gemensam med gymmet', (
     expect(f.quads).toBeGreaterThan(TIRED_AT / 2);
     // …and the coach takes its leg load from the same model.
     expect(bodyPartFatigue([iv], new Date('2026-12-17T16:00:00')).legs).toBeGreaterThan(0.2);
+  });
+});
+
+describe('Krav 7: hybridveckan styrs av ett huvudmål', () => {
+  // NOW is a Friday; the week started Monday 16 November.
+  const gymP = (run: string, extra: Partial<Profile> = {}) => profile(run, {
+    gymDays: 3, enrollments: { run: { programId: run, startedAt: '2026-11-16T08:00:00' }, gym: { programId: 'rolling', startedAt: '2026-10-01T08:00:00' } }, ...extra,
+  } as Partial<Profile>);
+
+  it('startvärden: Löpning i 10, 15 och 20 km, Muskler annars – och det går att byta', () => {
+    expect(mainGoal(gymP('10k'))).toBe('run');
+    expect(mainGoal(gymP('20k'))).toBe('run');
+    expect(mainGoal(gymP('5k'))).toBe('muscle');
+    expect(mainGoal(gymP('10k', { mainGoal: 'muscle' }))).toBe('muscle');
+  });
+
+  it('Muskler: högst tre löppass och högst ett hårt – med hårt långpass blir fartpasset stegringar', () => {
+    const p = gymP('20k', { mainGoal: 'muscle' });
+    expect(runsPerWeekOf(p)).toBe(3);
+    expect(runsPerWeekOf(gymP('20k'))).toBe(4);
+    // Programme week 9 of 20 km: a 103-minute long run (hard) and intervals.
+    const c = ctx({ ...p, enrollments: { ...p.enrollments, run: { programId: '20k', startedAt: '2026-11-16T08:00:00', week0: 8 } } } as Profile,
+      [log(4, 'easy', 60, 60), log(9, 'long', 95, 95), log(16, 'long', 90, 90), log(23, 'long', 86, 86)]);
+    const s = next(c);
+    expect(s.type).toBe('strides');
+  });
+
+  it('Löpning: benmålen i gymmet × 0,6, och gympasset före långpasset får lätta ben', () => {
+    const goal = (p: Profile) => muscleTargets({ profile: p, logs: [], tests: [], now: NOW, checkin: { date: '2026-11-20', feeling: 'okej', minutes: 60, place: 'gym' } } as ModuleCtx).per;
+    const run = goal(gymP('10k')), mus = goal(gymP('10k', { mainGoal: 'muscle' }));
+    expect(run.quads!.goal / mus.quads!.goal).toBeCloseTo(0.6, 1);
+    expect(run.chest!.goal).toBe(mus.chest!.goal);
+    // This week's easy and quality runs are done, so the long run is next: light legs today.
+    const c = ctx(gymP('10k'), [log(4, 'easy', 30, 30), log(2, 'tempo', 30, 10), log(10, 'long', 40, 40)]);
+    expect(lightLegs(c)).toBe(true);
+    const s = MODULE.gym.nextSession(c);
+    const items = s.content.kind === 'strength' ? s.content.items : [];
+    const legSets = items.filter((i) => ['quads', 'hamstrings', 'glutes', 'calves'].some((m) => EX[i.id]?.primary.includes(m as never))).reduce((a, i) => a + i.sets, 0);
+    expect(legSets).toBeLessThanOrEqual(4);
+    expect(items.some((i) => ['squat', 'hack_squat', 'rdl', 'front_squat', 'deadlift', 'leg_press'].includes(i.id))).toBe(false);
+    expect(lightLegs(ctx(gymP('10k', { mainGoal: 'muscle' }), c.logs))).toBe(false);
+  });
+
+  it('sittande vadpress ersätter stående i pass C med ett aktivt löpprogram', () => {
+    expect(EX.seated_calf.primary).toEqual(['calves']);
+    expect(abcTemplate(gymP('5k'), 'C').slots.some((x) => x.ex === 'seated_calf')).toBe(true);
+    expect(abcTemplate(gymP('5k'), 'A').slots.some((x) => x.ex === 'calf')).toBe(true);
+    expect(abcTemplate({ ...gymP('5k'), enrollments: { gym: { programId: 'rolling', startedAt: '2026-10-01' } } } as unknown as Profile, 'C').slots.some((x) => x.ex === 'seated_calf')).toBe(false);
+  });
+
+  it('veckoförslaget: samma dag med minst 6 timmar emellan bara när inget annat går', () => {
+    expect(weekProposal(gymP('5k'))!.sameDay).toBe(false);
+    expect(weekProposal(gymP('10k'))!.sameDay).toBe(false);
+    expect(weekProposal(gymP('20k', { mainGoal: 'muscle' }))!.sameDay).toBe(false);
+    const w = weekProposal(gymP('20k'))!;
+    expect(w.sameDay).toBe(true);
+    expect(w.text).toMatch(/6 timmar/);
+    // The gym session closest before the long run has light legs.
+    expect(w.days.some((d) => d.light)).toBe(true);
   });
 });

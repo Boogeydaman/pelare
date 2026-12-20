@@ -14,6 +14,7 @@ import { Primary, Sheet, color } from '../../shared/ui/kit';
 import { gymDaysOf, runsPerWeekOf } from '../../modules/common';
 import { DISTANCE, entryWeek } from '../../modules/run/planner';
 import { raceFit } from '../../modules/run/race';
+import { weekProposal } from '../../modules/hybrid';
 
 // ---------------------------------------------------------------- Program
 
@@ -36,6 +37,8 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
     const startedAt = new Date().toISOString();
     const race = m.id === 'run' && raceDate ? { raceDate } : {};
     const next = { ...ctx.profile, goals, enrollments: { ...ctx.profile.enrollments, [m.id]: { programId, startedAt, ...(entry.week ? { week0: entry.week } : {}), ...race } } };
+    // Running krav 7: a new running programme starts from its default main goal.
+    if (m.id === 'run') delete next.mainGoal;
     // Picking a gym program also sets the number of gym sessions to what it is built for.
     const perWeek = m.programs.find((x) => x.id === programId)?.perWeek;
     if (m.id === 'gym' && perWeek && programId !== 'rolling') next.gymDays = perWeek;
@@ -160,6 +163,12 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
                 })()}
               </div>
             )}
+            {m.id === 'run' && (() => {
+              // Running krav 7: a concrete week with the main goal applied, instead of a warning.
+              const prof = { ...ctx.profile, mainGoal: undefined, goals: { ...ctx.profile.goals, run: pending as typeof ctx.profile.goals.run }, enrollments: { ...ctx.profile.enrollments, run: { programId: pending, startedAt: new Date().toISOString() } } };
+              const w = weekProposal(prof);
+              return w ? <p className="text-[14px] leading-snug"><span className="font-medium">Så kan veckan se ut</span> med {gymDaysOf(prof)} gympass, huvudmål {w.goal === 'run' ? 'löpning' : 'muskler'} (ändras under Inställningar): {w.text}</p> : null;
+            })()}
             <p className="text-[14px] text-ink2">{m.id === 'run' ? 'Dina pass och tester ligger kvar. Tempozonerna och intervallerna fortsätter från där du är, och långpassen växer från ditt längsta pass.' : 'Dina loggade pass, vikter, rekord och tester ligger kvar – nya programmet fortsätter från dina vikter.'}</p>
             <Primary kind={m.id} onClick={() => confirmSwitch(pending)}>{view.after?.finished ? 'Starta' : 'Byt program'}</Primary>
             <button onClick={() => setPending(null)} className="h-14 rounded-full border border-rule text-[17px] font-medium">Behåll {view.program.name}</button>

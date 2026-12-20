@@ -7,7 +7,8 @@ import { sessionLoad } from '../run/planner';
 import type { ExerciseResult, GymBlock, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
 import { type CoreDay, type Priority, BLOCK_WEEKS, CORE_DAYS, STANDARD_CORE, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
-import { gymDaysOf, isMinWeek, pausedWeeks } from '../common';
+import { RUN_GOAL, gymDaysOf, isMinWeek, mainGoal, pausedWeeks, runningActive } from '../common';
+import { distanceWeek } from '../run/planner';
 import { plannedFor } from '../../core/plan';
 import { hipTemplate } from './hip';
 import { EX, MUSCLES, MUSCLE_NAME, loadUnit, type Exercise, type Muscle, type Need } from './exercises';
@@ -55,8 +56,10 @@ export function muscleTargets(ctx: TargetCtx): Targets {
   const share = Math.min(1, budget / REFERENCE_SETS);
   const g = GOAL_SCALE[ctx.profile.goals.gym] ?? 1;
   const per: Targets['per'] = {};
+  // Running krav 7: with the main goal Löpning, the leg muscles' week targets × 0.6.
+  const runGoal = runningActive(ctx.profile) && mainGoal(ctx.profile) === 'run';
   for (const [m, [lo, hi]] of Object.entries(MUSCLE_TARGET) as [Muscle, [number, number]][]) {
-    const k = g * PRIORITY_SCALE[priorityOf(ctx.profile, m)] * share;
+    const k = g * PRIORITY_SCALE[priorityOf(ctx.profile, m)] * share * (runGoal && LEG_MUSCLES.includes(m) ? RUN_GOAL.legShare : 1);
     per[m] = { min: half(Math.min(WEEK_CAP, lo * k)), goal: half(Math.min(WEEK_CAP, hi * k)) };
   }
   const note = share < 0.95 ? `Med ${days} pass à ${minutes} min räcker tiden till ungefär ${Math.round(share * 10) * 10} % av målet.` : undefined;
@@ -68,6 +71,21 @@ export const weightOf = (profile: Profile, m: Muscle) => (MUSCLE_TARGET[m] ? PRI
 export const aimOf = (t: Targets, m: Muscle) => t.per[m]?.goal ?? 0;
 /** Fractional sets a list of planned items gives a muscle. */
 export const itemSets = (items: { id: string; sets: number }[], m: Muscle) => items.reduce((a, i) => a + setsFor(i.id, m, i.sets), 0);
+
+const LEG_MUSCLES: Muscle[] = ['quads', 'hamstrings', 'glutes', 'calves'];
+
+/**
+ * Running krav 7: light legs today? The main goal is Löpning, this week's long run is not done yet and is the
+ * next run (the week's runs go easy → quality → long), and a run is planned within 48 hours.
+ */
+export function lightLegs(ctx: ModuleCtx): boolean {
+  if (!runningActive(ctx.profile) || mainGoal(ctx.profile) !== 'run') return false;
+  const d = distanceWeek(ctx);
+  if (!d || d.left[0] !== 'long') return false;
+  // A plan saved for the coming days: a run within two days. Without a saved plan: assume so.
+  const days = [0, 1, 2].map((k) => plannedFor(new Date(ctx.now.getTime() + k * 864e5)));
+  return days.every((p) => p === null) || days.some((p) => p?.includes('run'));
+}
 
 // ---------------------------------------------------------------- Rest between sets
 
@@ -683,6 +701,22 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
   const deload = deloadWeek(ctx).on && !tpl.type.startsWith('hip') && !tpl.type.startsWith('core');
   if (deload) for (const it of items) { it.sets = Math.max(1, Math.ceil(it.sets / 2)); it.target = it.reps[0]; it.targets = Array(it.sets).fill(it.reps[0]); it.deload = true; it.warmup = it.warmup?.slice(-1); it.plateau = undefined; }
 
+  // Running krav 7: main goal Löpning – the gym session within 48 h before the long run gets light legs:
+  // no heavy leg lift, at most 4 leg sets, at least 3 reps in reserve.
+  const light = !special0 && !deload && lightLegs(ctx);
+  if (light) {
+    let left: number = RUN_GOAL.lightLegSets;
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k];
+      if (!EX[it.id]?.primary.some((m) => LEG_MUSCLES.includes(m))) continue;
+      if (HEAVY_LOWER.has(it.id) || left <= 0) { items.splice(k--, 1); continue; }
+      it.sets = Math.min(it.sets, left); left -= it.sets;
+      it.targets = it.targets?.slice(0, it.sets);
+      it.note = `Lätta ben inför långpasset: minst ${RUN_GOAL.lightLegRir} reps kvar i varje set.`;
+    }
+    progress.unshift(`Långpasset kommer inom två dygn och huvudmålet är löpning: lätta ben i dag – inget tungt benlyft och högst ${RUN_GOAL.lightLegSets} benset med minst ${RUN_GOAL.lightLegRir} reps kvar.`);
+  }
+
   // Fit the time: first shorten the rests toward their lower end, then trim sets on the last exercises,
   // then drop exercises (keep at least 3).
   // Rolling: isolation sets on muscles that already have their week go to muscles that lag behind.
@@ -911,7 +945,10 @@ export function coreBlock(profile: Profile): GymBlock {
 export const blockWeek = (profile: Profile, now: Date) => Math.floor((now.getTime() - new Date(coreBlock(profile).startedAt).getTime()) / (7 * 864e5)) + 1;
 export const blockOver = (profile: Profile, now: Date) => blockWeek(profile, now) > BLOCK_WEEKS;
 export function abcTemplate(profile: Profile, d: CoreDay): SessionTemplate {
-  return { type: `abc_${d}`, title: `Pass ${d}`, slots: coreBlock(profile).days[d].map((x) => ({ ex: x.ex, sets: x.sets, pair: x.pair })) };
+  // Running krav 7: with an active running programme, the seated calf raise replaces the standing one in C, so
+  // the deep calf muscle (soleus) is trained too (practice, not a study result).
+  const seated = d === 'C' && runningActive(profile);
+  return { type: `abc_${d}`, title: `Pass ${d}`, slots: coreBlock(profile).days[d].map((x) => ({ ex: seated && x.ex === 'calf' ? 'seated_calf' : x.ex, sets: x.sets, pair: x.pair })) };
 }
 /** Big muscles the session trains (2+ sets as a main muscle) that are tired at a moment. */
 function tiredIn(tpl: SessionTemplate, logs: SessionLog[], at: Date): Muscle[] {

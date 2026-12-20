@@ -109,8 +109,21 @@ export const runsPerWeekOf = (profile: Profile) => {
   const id = runProgramId(profile);
   const ph = rehabPhase(profile);
   if (id === 'walk' && ph !== null) return phaseOf(ph).walks;
-  return RUN_PER_WEEK[id] ?? 3;
+  const n = RUN_PER_WEEK[id] ?? 3;
+  // Running krav 7: with the main goal Muskler, at most three runs a week.
+  return id !== 'walk' && mainGoal(profile) === 'muscle' ? Math.min(MUSCLE_GOAL_RUNS, n) : n;
 };
+
+/**
+ * Running krav 7: the week's main goal – Löpning or Muskler. Default: Löpning in the 10, 15 and 20 km
+ * programmes, Muskler otherwise. You can change it; it starts over from the default with a new running programme.
+ */
+export const mainGoal = (profile: Profile): 'run' | 'muscle' => profile.mainGoal ?? (['10k', '15k', '20k'].includes(runProgramId(profile)) ? 'run' : 'muscle');
+/** Running krav 7 (startvärden): Muskler – at most 3 runs, 1 hard; Löpning – leg targets × 0.6 and light legs before the long run. */
+export const MUSCLE_GOAL_RUNS = 3 as const;
+export const RUN_GOAL = { legShare: 0.6, lightLegSets: 4, lightLegRir: 3, beforeLongH: 48 };
+/** An active running programme (not Promenad och cykel, and running at all). */
+export const runningActive = (profile: Profile) => !!profile.enrollments.run && runProgramId(profile) !== 'walk';
 
 /** Gym sessions a week: the user's own choice. Older profiles without it get what their total used to give. */
 export function gymDaysOf(profile: Profile): number {
@@ -140,7 +153,7 @@ export function weeklySplit(profile: Profile, _gymPerWeek: number, runPerWeek: n
 /**
  * Does the week fit? Hard sessions = gym days + the running programme's hard runs (intervals/tempo and the
  * long run). With at most two hard days in a row, a week holds five; and one session a day at most seven.
- * Returns a warning, or null when it fits.
+ * Returns a warning, or null when it fits. (Running krav 7: the screens show a week proposal instead – modules/hybrid.)
  */
 export function weekFit(profile: Profile): string | null {
   const gym = gymDaysOf(profile);

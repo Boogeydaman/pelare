@@ -50,6 +50,8 @@ export interface Profile {
   musclePriority?: Record<string, 'fokus' | 'underhåll'>;
   /** Rullande A/B/C: the core list for the current block (absent = the standard list from the start). */
   gymBlock?: GymBlock;
+  /** Running krav 7: the main goal of the block when gym and running share the week – unset = from the running programme. */
+  mainGoal?: 'run' | 'muscle';
   /** Deload suggested on signals: accepted for a week (Monday), declined on a day, and when the last one was. */
   deload?: { week?: string; declined?: string; last?: string };
   /** Explosivstart – a few minutes of jumps first in every gym session. On unless set to false. */

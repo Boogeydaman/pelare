@@ -132,6 +132,7 @@ export const HOWTO: Record<string, HowTo> = {
   ez_curl: { anim: 'curl', how: ['Håll EZ-stången med handflatorna uppåt.', 'Curla upp med stilla armbågar och kläm i toppen.', 'Sänk kontrollerat. Med underarmen trött tar biceps över.'] },
   decline_crunch: { anim: 'crunch', how: ['Ligg på en lutande bänk med fötterna fast och en viktskiva mot bröstet.', 'Krulla upp med magen, kota för kota, och kläm i toppen.', 'Sänk kontrollerat. Superset med bäckentiltplankan.'] },
   pelvic_plank: { anim: 'plank', how: ['Planka på underarmarna med armbågarna under ögonen, lite längre fram än vanligt.', 'Knip sätet hårt så att bäckenet tippar bakåt – det ska kännas i magen direkt.', 'Håll 30 sekunder och andas.'] },
+  seated_calf: { anim: 'calf', how: ['Sätt dig i maskinen med fotbollarna på kanten och dynan tätt mot låren.', 'Sänk hälarna så långt du kan, pausa en sekund och pressa upp högt på tå.', 'Inga benpress-vader? Gör vadpress i benpressen med lätt böjda knän.'] },
   lp_calf: { anim: 'calf', how: ['Sätt tåballen på ena foten vid plattans nederkant i benpressen.', 'Sänk hälen för en djup sträckning, pausa och pressa upp på tå.', 'Börja med det svagare benet, och stretcha det mellan seten.'] },
   // Höftrehab
   ankle_pumps: { anim: 'ankle_pump', how: ['Ligg på rygg eller sitt med benen raka.', 'Dra tårna mot dig så långt det går och peka dem sedan bort, i jämn takt. 15–25 gånger.', 'Gör den flera gånger om dagen de första veckorna, särskilt när du ligger mycket.'] },

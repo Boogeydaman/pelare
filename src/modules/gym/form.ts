@@ -208,6 +208,12 @@ export const FORM: Record<string, string[]> = {
     'Ta emot med händerna när du inte orkar längre och tryck dig upp.',
     'Det är nedfarten som räknas – öka kontrollerad sträcka vecka för vecka.',
   ],
+  seated_calf: [
+    'Fotbollarna på kanten och dynan tätt mot låren, knäna i rät vinkel.',
+    'Sänk hälarna så långt det går och pausa 1–2 sekunder i botten – ingen studs.',
+    'Pressa upp så högt du kan och håll en kort stund i toppen.',
+    'Böjda knän lägger arbetet på den djupa vadmuskeln, som tar mycket av löpningens stötar.',
+  ],
   lp_calf: [
     'Fotbollen på nedre kanten av plattan, knät rakt men inte låst.',
     'Sänk hälen så långt det går och pausa en sekund.',

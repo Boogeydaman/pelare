@@ -7,7 +7,7 @@ import { painState } from './pain';
 import { fiveKPace } from './pace';
 import { plannedLongs, programProgress, raceFit, raceMinutes } from './race';
 import type { ModuleCtx } from '../types';
-import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
+import { MUSCLE_GOAL_RUNS, mainGoal, isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
 
 const DAY = 864e5;
 
@@ -57,6 +57,12 @@ export function hardMin(l: SessionLog): number {
   if (d?.hardMin !== undefined) return Math.min(rm, d.hardMin);
   const est: Record<string, number> = { intervals: 16, tempo: 15, strides: 2 };
   return Math.min(rm, Math.max(0, est[l.type] ?? 0, l.type === 'tempo' ? rm - 15 : 0));
+}
+
+/** Running krav 7: is the programme week's long run hard (load at the default effort 300 or more)? */
+export function longIsHard(id: DistanceId, index: number, logs: SessionLog[]): boolean {
+  const l = plannedLongs(id, logs)[index];
+  return l === 'test' || l * RUN_LOAD.effort.long >= RUN_LOAD.hardLoad;
 }
 
 /** Krav 6: the effort of a session, 1–10 – your answer, otherwise the default for its type. */
@@ -465,7 +471,8 @@ export function distanceWeek(ctx: ModuleCtx): { id: DistanceId; index: number; w
   const p = DISTANCE[id as DistanceId];
   const index = programWeek(ctx.profile, ctx.now, ctx.logs);
   if (index >= p.weeks.length) return null;
-  const week = p.weeks[index];
+  // Running krav 7: with the main goal Muskler at most three runs – the fourth (an easy one) goes.
+  const week = mainGoal(ctx.profile) === 'muscle' && p.weeks[index].runs > MUSCLE_GOAL_RUNS ? { ...p.weeks[index], runs: MUSCLE_GOAL_RUNS } : p.weeks[index];
   // Minimum week: only the quality session and the long run.
   const left: Slot[] = isMinWeek(ctx.profile, ctx.now) ? ['quality', 'long'] : [...slotsOf(week)];
   for (const l of runs(ctx.logs).filter((x) => new Date(x.startedAt) >= weekStart(ctx.now))) {
@@ -507,6 +514,10 @@ function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSessio
       'Veckans viktigaste pass: långpasset bygger uthålligheten för distansen. Lugnt hela vägen – du ska kunna prata.',
       m < target ? `Programmet säger ${target} min, men långpasset växer högst 10 % per gång från din längsta lugna löpning (${g.longestEasy} min) [19].` : 'Ungefär 10 % längre än förra veckan – lagom för att kroppen ska hänga med [19].',
     ]);
+  } else if (slot === 'quality' && mainGoal(ctx.profile) === 'muscle' && longIsHard(d.id, d.index, ctx.logs)) {
+    // Running krav 7: Muskler – at most one hard run a week. This week's long run is hard, so strides instead.
+    s = fit(strides(), g);
+    s = { ...s, reasons: [{ text: 'Huvudmålet är muskler: högst ett hårt löppass i veckan, och veckans långpass är det hårda. Därför stegringar i stället för fartpass.' }, ...s.reasons] };
   } else if (slot === 'quality') {
     s = fit(d.week.quality === 'intervals' ? intervals(runs(ctx.logs).filter((l) => l.type === 'intervals').length)
       : d.week.quality === 'tempo' ? tempo(d.index < 4 ? 12 : d.index < 8 ? 15 : 20) : strides(), g);
@@ -576,7 +587,7 @@ function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
     let ivDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
     if (p.weeks[from]?.quality === 'intervals' && !runs(ctx.logs).some((l) => l.type === 'intervals' && new Date(l.startedAt) >= weekStart(ctx.now))) ivDone++;
     for (let i = from + 1; i < p.weeks.length; i++) {
-      const w = p.weeks[i];
+      const w = mainGoal(ctx.profile) === 'muscle' && p.weeks[i].runs > MUSCLE_GOAL_RUNS ? { ...p.weeks[i], runs: MUSCLE_GOAL_RUNS } : p.weeks[i];
       const prev = p.weeks[i - 1].long;
       const sessions = slotsOf(w).map((s) => (s === 'long' ? (w.long === 'test' ? `${p.km} km – målloppet` : `Långpass ${longs[i]} min`) : s === 'quality'
         ? (w.quality === 'tempo' ? `Tempopass ${i < 4 ? 12 : i < 8 ? 15 : 20} min` : w.quality === 'intervals' ? intervalLabel(ivDone++) : QUALITY[w.quality]) : `Lugnt ${w.easy} min`));
