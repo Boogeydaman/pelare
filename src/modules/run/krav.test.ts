@@ -2,10 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { DISTANCE, STAGES, guard, next, programWeek, testDistance, runLevel, runMin, segStats, stage, walkRun, walkRunRestDay } from './planner';
+import { DISTANCE, STAGES, easyShare, intervals, runIsHard, sessionLoad, guard, next, programWeek, testDistance, runLevel, runMin, segStats, stage, walkRun, walkRunRestDay } from './planner';
 import { MODULE, MODULE_LIST } from '../registry';
 import { coach } from '../../core/coach';
 import { painState } from './pain';
+import { bodyPartFatigue, fatigue } from '../gym/planner';
+import { TIRED_AT } from '../gym/config';
+import type { RunSegment } from '../../core/types';
 import { easyPace, plannedLongs, programProgress, raceFit, raceMinutes } from './race';
 import { fiveKPace, paceZones } from './pace';
 import { paceStatus } from './Player';
@@ -290,5 +293,38 @@ describe('Krav 5 och krav 1, andra delen: programveckor och loppet', () => {
     const e = { raceDate: '2026-12-26' };
     expect(programWeek(prof('10k', e), now, [])).toBeLessThan(7);
     expect(programWeek(prof('10k', { ...e, raceAccepted: true }), now, [])).toBe(7);
+  });
+});
+
+describe('Krav 6: belastning = ansträngning × minuter, gemensam med gymmet', () => {
+  const r = (iso: string, type: string, run: number, extra: Partial<SessionLog> = {}, hard?: number): SessionLog => ({
+    id: iso + type, module: 'run', type, title: type, startedAt: iso, minutes: run, ...extra,
+    data: { kind: 'run', segmentsDone: 3, runMin: run, longestRun: run, ...(hard !== undefined ? { hardMin: hard } : {}) },
+  });
+  it('långpass på 49 och 51 minuter med samma ansträngning får nästan samma belastning; 60 min lugnt, 80 min hårt', () => {
+    const a = sessionLoad(r('2026-12-01T10:00:00', 'long', 49)), b = sessionLoad(r('2026-12-01T10:00:00', 'long', 51));
+    expect(b / a).toBeLessThan(1.05);
+    expect(runIsHard(r('2026-12-01T10:00:00', 'long', 60))).toBe(false);
+    expect(runIsHard(r('2026-12-01T10:00:00', 'long', 80))).toBe(true);
+    expect(runIsHard(r('2026-12-01T10:00:00', 'easy', 30, { effort: 7 }))).toBe(true);
+    expect(sessionLoad({ id: 'g', module: 'gym', type: 'A', title: 'A', startedAt: '2026-12-01T10:00:00', minutes: 50 })).toBe(300);
+  });
+
+  it('en vecka med lugn runda 30 min, 4 × 4 och långpass 45 min är cirka 15 % hårt, inte 35 %', () => {
+    const ivs = segStats(intervals(10).content.kind === 'run' ? (intervals(10).content as { segments: RunSegment[] }).segments : []);
+    expect(ivs.hardMin).toBe(16);
+    const logs = [r('2026-12-14T17:00:00', 'easy', 30), r('2026-12-16T17:00:00', 'intervals', ivs.runMin, {}, ivs.hardMin), r('2026-12-19T10:00:00', 'long', 45)];
+    const hard = 1 - easyShare(logs, new Date('2026-12-20T10:00:00'))!;
+    expect(hard).toBeGreaterThan(0.12);
+    expect(hard).toBeLessThan(0.17);
+  });
+
+  it('efter ett intervallpass räknas vaden som trött i gymmets passval nästa dag', () => {
+    const iv = r('2026-12-16T17:00:00', 'intervals', 40, {}, 16);
+    const f = fatigue([iv], new Date('2026-12-17T16:00:00'));
+    expect(f.calves).toBeGreaterThan(TIRED_AT);
+    expect(f.quads).toBeGreaterThan(TIRED_AT / 2);
+    // …and the coach takes its leg load from the same model.
+    expect(bodyPartFatigue([iv], new Date('2026-12-17T16:00:00')).legs).toBeGreaterThan(0.2);
   });
 });

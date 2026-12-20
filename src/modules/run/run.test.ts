@@ -93,7 +93,8 @@ describe('Löpning', () => {
   });
 
   it('räknar andelen lugn löpning', () => {
-    expect(easyShare([run(2, 'easy', 80), run(5, 'intervals', 20)], NOW)).toBeCloseTo(0.8);
+    // Krav 6: on time – an interval session from a watch has 16 hard minutes, not all of its 20.
+    expect(easyShare([run(2, 'easy', 80), run(5, 'intervals', 20)], NOW)).toBeCloseTo(0.84);
     expect(easyShare([], NOW)).toBeNull();
   });
 

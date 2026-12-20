@@ -2,7 +2,7 @@
 // running.spike_guard [19] (hard), walk-run progression (H), strength support [20].
 import { weekStart } from '../../core/format';
 import type { CheckIn, PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
-import { RUN, RUN_WALK } from './config';
+import { RUN, RUN_LOAD, RUN_WALK } from './config';
 import { painState } from './pain';
 import { fiveKPace } from './pace';
 import { plannedLongs, programProgress, raceFit, raceMinutes } from './race';
@@ -10,9 +10,6 @@ import type { ModuleCtx } from '../types';
 import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
 
 const DAY = 864e5;
-export const HARD_TYPES = ['intervals', 'tempo', 'long', 'test'];
-/** A long run counts as a hard session from this many minutes (walk included). */
-export const LONG_HARD_MIN = 50;
 
 /**
  * Walk-run stages: run minutes, walk minutes, repetitions. One step per session that did not feel heavy,
@@ -37,15 +34,39 @@ export const km = (l: SessionLog) => (l.data?.kind === 'run' ? l.data.distanceKm
  * Krav 1: running minutes (walking counts 0; warm-up jog, jog rest and cool-down count) and the longest
  * continuous easy running in a list of segments – what a session holds, or the part of it that was done.
  */
-export function segStats(segs: RunSegment[]): { runMin: number; longestRun: number } {
-  let run = 0, longest = 0, cur = 0;
+export function segStats(segs: RunSegment[]): { runMin: number; longestRun: number; hardMin: number } {
+  let run = 0, longest = 0, cur = 0, hard = 0;
   for (const s of segs) {
     const m = s.seconds / 60;
     if (s.effort !== 'gå') run += m;
+    if (s.effort === 'hårt') hard += m;
     if (s.effort === 'lugnt') { cur += m; longest = Math.max(longest, cur); } else cur = 0;
   }
-  return { runMin: Math.round(run), longestRun: Math.round(longest) };
+  return { runMin: Math.round(run), longestRun: Math.round(longest), hardMin: Math.round(hard) };
 }
+
+/**
+ * Krav 6: hard running minutes in a session – the hard segments (interval reps, tempo), and all of a test or
+ * race. Warm-up, jog rest and cool-down are easy; walking does not count. Logs without segments: an estimate.
+ */
+export function hardMin(l: SessionLog): number {
+  const rm = runMin(l);
+  if (!rm) return 0;
+  if (l.type === 'test') return rm;
+  const d = l.data?.kind === 'run' ? l.data : undefined;
+  if (d?.hardMin !== undefined) return Math.min(rm, d.hardMin);
+  const est: Record<string, number> = { intervals: 16, tempo: 15, strides: 2 };
+  return Math.min(rm, Math.max(0, est[l.type] ?? 0, l.type === 'tempo' ? rm - 15 : 0));
+}
+
+/** Krav 6: the effort of a session, 1–10 – your answer, otherwise the default for its type. */
+export const effortOf = (l: SessionLog): number => l.effort ?? (l.module === 'gym' ? RUN_LOAD.gym : RUN_LOAD.effort[l.type] ?? 3);
+
+/** Krav 6: load = effort × minutes (running minutes for runs, the whole session for gym). */
+export const sessionLoad = (l: SessionLog): number => effortOf(l) * (l.module === 'run' ? runMin(l) : l.minutes);
+
+/** Krav 6: a run is hard at effort 6+ or load 300+ (a long run of 60 min at effort 4 is easy, 80 min hard). */
+export const runIsHard = (l: SessionLog): boolean => runMin(l) > 0 && (effortOf(l) >= RUN_LOAD.hardEffort || sessionLoad(l) >= RUN_LOAD.hardLoad);
 
 /** Walking in and out of the app's sessions, for runs saved before running minutes were stored. */
 const LEGACY_WALK: Record<string, number> = { easy: 5, long: 5, strides: 8, test: 5 };
@@ -178,13 +199,12 @@ export function easyMinutes(ctx: ModuleCtx, g: Guard): number {
   return Math.round(Math.max(RUN.easyMin, lv * RUN.easyShare));
 }
 
-/** Share of running minutes in easy sessions over the last 4 weeks (80/20 target). */
+/** Krav 6: share of easy running minutes over the last 4 weeks (80/20 target), counted on time – not per session. */
 export function easyShare(logs: SessionLog[], now: Date): number | null {
   const recent = runs(logs).filter((l) => now.getTime() - new Date(l.startedAt).getTime() <= 28 * DAY);
-  const total = recent.reduce((a, l) => a + l.minutes, 0);
+  const total = recent.reduce((a, l) => a + runMin(l), 0);
   if (!total) return null;
-  const easy = recent.filter((l) => !['intervals', 'tempo', 'test'].includes(l.type)).reduce((a, l) => a + l.minutes, 0);
-  return easy / total;
+  return 1 - recent.reduce((a, l) => a + hardMin(l), 0) / total;
 }
 
 const seg = (label: string, min: number, effort: RunSegment['effort']): RunSegment => ({ label, seconds: Math.round(min * 60), effort });

@@ -10,7 +10,8 @@ import { painState } from './pain';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
-import { HARD_TYPES, LONG_HARD_MIN, STAGES, afterProgram, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
+import { STAGES, runIsHard, sessionLoad, afterProgram, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
+import { RUN_LOAD } from './config';
 import { fmtPaceS } from './pace';
 
 const PROGRAMS: ProgramOption[] = [
@@ -192,8 +193,16 @@ export const run: TrainingModule = {
 
   library: { title: 'Passtyper', groups: ['Grund', 'Kvalitet', 'Test'], items: TYPES },
   describe: (l) => (km(l) ? `${fmt1(km(l))} km · ${l.minutes} min` : `${l.minutes} min`),
-  // A long run is hard from 50 minutes; shorter it is an easy run in calm tempo, a little longer than usual.
-  load: (l) => { const hard = HARD_TYPES.includes(l.type) && !(l.type === 'long' && l.minutes < LONG_HARD_MIN); return { legs: hard ? 0.8 : 0.4, hard }; },
+  // Krav 6: effort × running minutes. Hard at effort 6+ or load 300+; the legs from the load (300 → 0.8), a hard
+  // run at least 0.8 so that the 24-hour rule between hard legs and hard running holds. Walk and bike: light.
+  load: (l) => {
+    if (['walk', 'bike'].includes(l.type)) return { legs: 0.4, hard: false };
+    const hard = runIsHard(l);
+    const legs = Math.min(1, sessionLoad(l) / RUN_LOAD.legsDivisor);
+    return { legs: hard ? Math.max(0.8, legs) : Math.min(0.79, legs), hard };
+  },
+  // Krav 6: the leg fatigue from running is in the shared muscle model (the gym module's fatigue), not here.
+  fatigue: () => ({ legs: 0, upper: 0 }),
 
   Player: RunPlayer,
   ProgramExtra: RunLevelSetting,

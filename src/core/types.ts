@@ -158,7 +158,7 @@ export interface ExerciseResult {
 
 export type LogData =
   | { kind: 'strength'; exercises: ExerciseResult[]; primer?: PrimerLog }
-  | { kind: 'run'; runMin?: number; longestRun?: number; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[] } // zone: seconds in/over/under the target pace; splits: seconds per km
+  | { kind: 'run'; runMin?: number; longestRun?: number; hardMin?: number; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[] } // zone: seconds in/over/under the target pace; splits: seconds per km
   | { kind: 'mobility'; holdsDone: number }
   | { kind: 'circuit'; done: number; total: number }
   | { kind: 'other'; activity: string };

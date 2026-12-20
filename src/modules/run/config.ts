@@ -22,6 +22,18 @@ export const RUN = {
 };
 
 /** Krav 3: pain limits (0–10). Up to `ok` is fine; from `bike` cycling instead; from `none` no running. */
+/**
+ * Krav 6: load = effort (1–10) × minutes – running minutes for runs, the whole session for gym. Without an
+ * answer the defaults below. A run is hard at effort 6+ or load 300+. Per 100 units, running gives fatigue
+ * like this many gym sets per muscle, with the gym sets' decay (startvärden).
+ */
+export const RUN_LOAD = {
+  effort: { easy: 3, walkrun: 3, strides: 3, long: 4, tempo: 6, intervals: 7, test: 8 } as Record<string, number>,
+  gym: 6, hardEffort: 6, hardLoad: 300,
+  sets: { calves: 1.5, quads: 1.0, hamstrings: 0.5, glutes: 0.5 },
+  /** The coach's leg load from a run: load / this, at most 1 (300 → 0.8). */
+  legsDivisor: 375,
+};
 export const RUN_PAIN = { ok: 3, bike: 4, none: 6, careDays: 14 };
 
 /** Krav 8: walk-run. At most `stepsPerWeek` steps up per 7 days; a step needs effort ≤ maxEffort and pain ≤ maxPain. */

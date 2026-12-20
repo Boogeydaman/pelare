@@ -2,6 +2,8 @@
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
 import { LOWER_BODY } from '../run/pain';
+import { RUN_LOAD } from '../run/config';
+import { sessionLoad } from '../run/planner';
 import type { ExerciseResult, GymBlock, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
 import { type CoreDay, type Priority, BLOCK_WEEKS, CORE_DAYS, STANDARD_CORE, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
@@ -413,11 +415,21 @@ const tau = (m: Muscle) => (BIG_MUSCLES.includes(m) ? TAU_BIG : TAU_SMALL);
  * Krav 6: fatigue per muscle at a moment – each set's coefficient × an RIR factor (1 at 0–1 left, 0.8 at 2,
  * 0.6 at 3, 0.3 at 4+, 0.8 without an answer), decaying with the muscle's time constant (36 h for the big
  * muscles, 24 h for the rest). Only the last set (and the first, when answered) has an RIR.
+ * Running krav 6: each 100 units of running load (effort × running minutes) count like 1.5 sets for the
+ * calves, 1.0 for the quads and 0.5 each for hamstrings and glutes, with the same decay. Running never counts
+ * in the weekly volume for growth – only here.
  */
 export function fatigue(logs: SessionLog[], at: Date): Record<Muscle, number> {
   const f = Object.fromEntries(MUSCLES.map((m) => [m, 0])) as Record<Muscle, number>;
   const t = at.getTime();
   for (const l of logs) {
+    if (l.module === 'run') {
+      const h = (t - new Date(l.startedAt).getTime() - l.minutes * 60e3) / 3600e3;
+      if (h < 0 || h > 144) continue;
+      const u = sessionLoad(l) / 100;
+      for (const [m, sets] of Object.entries(RUN_LOAD.sets) as [Muscle, number][]) f[m] += sets * u * Math.exp(-h / tau(m));
+      continue;
+    }
     if (l.module !== 'gym' || l.data?.kind !== 'strength') continue;
     const start = new Date(l.startedAt).getTime();
     if (start >= t || t - start > 6 * 864e5) continue;
@@ -443,11 +455,14 @@ export function notRecovered(ctx: ModuleCtx): Muscle[] {
   return MUSCLES.filter((m) => f[m] > TIRED_AT);
 }
 
-/** Krav 6: the coach's fatigue per body part from the same model – the part's most tired big muscle / 6, at most 1. */
+/**
+ * Krav 6: the coach's fatigue per body part from the same model – the part's most tired muscle / 6, at most 1.
+ * Running krav 6: the legs include the calves, and running is in it – the coach takes the leg load from here.
+ */
 export function bodyPartFatigue(logs: SessionLog[], at: Date): { legs: number; upper: number } {
   const f = fatigue(logs, at);
   const part = (ms: Muscle[]) => Math.min(1, Math.max(...ms.map((m) => f[m])) / COACH_DIVISOR);
-  return { legs: part(['quads', 'hamstrings', 'glutes']), upper: part(['chest', 'lats', 'upper_back']) };
+  return { legs: part(['quads', 'hamstrings', 'glutes', 'calves']), upper: part(['chest', 'lats', 'upper_back']) };
 }
 
 // ---------------------------------------------------------------- Programs and sessions
