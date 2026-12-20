@@ -194,7 +194,8 @@ describe('Minimivecka', () => {
   it('2 gym + 2 löp, Minimalist-pass och intervaller först; programmen pausas och tar vid veckan efter', async () => {
     const { programWeek } = await import('../modules/run/planner');
     const { deloadWeek } = await import('../modules/gym/planner');
-    const mon = ctx(at('2026-12-14T08:00:00'), [log('run', '2026-12-01T17:00:00'), log('run', '2026-12-03T17:00:00'), log('run', '2026-12-05T17:00:00'), log('run', '2026-12-08T17:00:00')], p(['2026-12-14']));
+    const mon = ctx(at('2026-12-14T08:00:00'), [log('run', '2026-12-01T17:00:00'), log('run', '2026-12-03T17:00:00'), { ...log('run', '2026-12-05T17:00:00'), type: 'long' }, log('run', '2026-12-08T17:00:00')], p(['2026-12-14']));
+    // (Krav 5: programme weeks move on when the long run is done – week 1's long run is on 5 December.)
     const gym = MODULE_LIST.find((m) => m.id === 'gym')!, run = MODULE_LIST.find((m) => m.id === 'run')!;
     expect(gym.weekly(mon).target).toBe(2);
     expect(run.weekly(mon).target).toBe(2);
@@ -203,10 +204,11 @@ describe('Minimivecka', () => {
     expect(mains(plan(mon))).toHaveLength(4);
     // The week after: the same programme week as the minimum week would have been.
     const next = { ...mon, now: at('2026-12-21T08:00:00') };
-    expect(programWeek(next.profile, next.now)).toBe(programWeek(mon.profile, mon.now));
+    const withLong = [{ ...log('run', '2026-12-17T17:00:00'), type: 'long' }, ...next.logs];
+    expect(programWeek(next.profile, next.now, withLong)).toBe(programWeek(mon.profile, mon.now, mon.logs));
     expect(deloadWeek(next).week).toBe(deloadWeek(mon).week);
     expect(gym.weekly(next).target).toBe(3);
     // Without the minimum week the programme moves on.
-    expect(programWeek(p([]), next.now)).toBe(programWeek(mon.profile, mon.now) + 1);
+    expect(programWeek(p([]), next.now, withLong)).toBe(programWeek(mon.profile, mon.now, mon.logs) + 1);
   });
 });

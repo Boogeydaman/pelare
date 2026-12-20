@@ -21,7 +21,11 @@ export interface Goals {
 /** Extra mobility focus on top of the whole-body base. Empty = whole body only. */
 export type MobilityFocus = 'front_split' | 'side_split' | 'hips' | 'shoulders' | 'back' | 'ankles';
 
-export interface Enrollment { programId: string; startedAt: string }
+export interface Enrollment {
+  programId: string; startedAt: string;
+  /** Running, krav 5: the programme week you started in, dates you went back a week, the race date and that you chose to go on anyway. */
+  week0?: number; back?: string[]; raceDate?: string; raceAccepted?: boolean;
+}
 
 export interface Profile {
   goals: Goals;

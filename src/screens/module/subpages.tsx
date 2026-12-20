@@ -12,13 +12,15 @@ import { TechniqueVideos } from '../../shared/ui/TechniqueVideos';
 import { Field, NumberInput, parseNum } from '../../shared/ui/fields';
 import { Primary, Sheet, color } from '../../shared/ui/kit';
 import { gymDaysOf, runsPerWeekOf } from '../../modules/common';
-import { entryWeek, startForWeek } from '../../modules/run/planner';
+import { DISTANCE, entryWeek } from '../../modules/run/planner';
+import { raceFit } from '../../modules/run/race';
 
 // ---------------------------------------------------------------- Program
 
 export function ProgramPage({ m }: { m: TrainingModule }) {
   const ctx = useCtx();
   const [pending, setPending] = useState<string | null>(null);
+  const [raceDate, setRaceDate] = useState('');
   if (!ctx) return null;
   const view = m.program(ctx);
   const current = ctx.profile.enrollments[m.id]?.programId ?? m.programs[0].id;
@@ -31,8 +33,9 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
     const goals = m.id === 'run' && ['start', '5k', '10k', '15k', '20k'].includes(programId) ? { ...ctx.profile.goals, run: programId as typeof ctx.profile.goals.run } : ctx.profile.goals;
     // A distance programme starts in the week that matches your longest run lately – not back at week 1.
     const entry = m.id === 'run' ? entryWeek(programId, ctx.profile, ctx.logs, new Date()) : { week: 0 };
-    const startedAt = entry.week ? startForWeek(entry.week, new Date()) : new Date().toISOString();
-    const next = { ...ctx.profile, goals, enrollments: { ...ctx.profile.enrollments, [m.id]: { programId, startedAt } } };
+    const startedAt = new Date().toISOString();
+    const race = m.id === 'run' && raceDate ? { raceDate } : {};
+    const next = { ...ctx.profile, goals, enrollments: { ...ctx.profile.enrollments, [m.id]: { programId, startedAt, ...(entry.week ? { week0: entry.week } : {}), ...race } } };
     // Picking a gym program also sets the number of gym sessions to what it is built for.
     const perWeek = m.programs.find((x) => x.id === programId)?.perWeek;
     if (m.id === 'gym' && perWeek && programId !== 'rolling') next.gymDays = perWeek;
@@ -140,6 +143,23 @@ export function ProgramPage({ m }: { m: TrainingModule }) {
                 ? <p className="text-[15px] leading-snug">Du börjar i <span className="font-medium">vecka {e.week + 1} av {n}</span>, inte vecka 1: ditt längsta pass senaste månaden var {e.longest} minuter, så de lättare första veckorna hoppas över.</p>
                 : null;
             })()}
+            {m.id === 'run' && pending in DISTANCE && (
+              <div>
+                <label className="flex items-center justify-between gap-4">
+                  <span className="text-[15px]">Loppdatum (valfritt)</span>
+                  <input type="date" value={raceDate} onChange={(e) => setRaceDate(e.target.value)} className="h-11 rounded-xl bg-ink/[0.06] px-3 text-[15px]" aria-label="Loppdatum" />
+                </label>
+                {raceDate && (() => {
+                  const wk = entryWeek(pending, ctx.profile, ctx.logs, new Date()).week;
+                  const prof = { ...ctx.profile, enrollments: { ...ctx.profile.enrollments, run: { programId: pending, startedAt: new Date().toISOString(), week0: wk } } };
+                  const f = raceFit(prof, ctx.logs, new Date(), { index: wk, raceDate });
+                  if (!f || f.weeksLeft === null) return null;
+                  return f.behind > 0
+                    ? <p className="mt-2 rounded-2xl px-4 py-3 text-[15px] leading-snug" style={{ border: `2px solid ${color('run', 0.5)}` }}>Programmet behöver {f.weeksNeeded} veckor, men loppet är om {f.weeksLeft}. Du ligger {f.behind} {f.behind === 1 ? 'vecka' : 'veckor'} efter planen redan från start. Välj ett senare lopp eller en kortare distans – annars blir loppet långt mer än ditt längsta pass.</p>
+                    : <p className="mt-2 text-[14px] leading-snug text-ink2">Det går ihop: {f.weeksNeeded} programveckor, {f.weeksLeft} veckor till loppet. Missar du ett långpass görs veckan om, och appen säger till i tid om det inte längre hinns.</p>;
+                })()}
+              </div>
+            )}
             <p className="text-[14px] text-ink2">{m.id === 'run' ? 'Dina pass och tester ligger kvar. Tempozonerna och intervallerna fortsätter från där du är, och långpassen växer från ditt längsta pass.' : 'Dina loggade pass, vikter, rekord och tester ligger kvar – nya programmet fortsätter från dina vikter.'}</p>
             <Primary kind={m.id} onClick={() => confirmSwitch(pending)}>{view.after?.finished ? 'Starta' : 'Byt program'}</Primary>
             <button onClick={() => setPending(null)} className="h-14 rounded-full border border-rule text-[17px] font-medium">Behåll {view.program.name}</button>

@@ -4,6 +4,7 @@ import type { LibraryItem, Metric, ProgramOption, SessionLog } from '../../core/
 import { Field, NumberInput, QuickLog, parseNum } from '../../shared/ui/fields';
 import { fmt1, isMinWeek, runProgramId, rehabCautious, runsPerWeekOf, thisWeek, weeklySeries } from '../common';
 import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from './planner';
+import { plannedLongs } from './race';
 import { RunLevelSetting } from './level';
 import { painState } from './pain';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
@@ -16,7 +17,7 @@ const PROGRAMS: ProgramOption[] = [
   { id: 'start', name: 'Dina första 5 km', weeks: 7, perWeek: 3,
     description: 'Från noll: gå-spring i 20 små steg tills du joggar 30 minuter utan paus – för de flesta ungefär 5 km. Tre pass i veckan med vilodag emellan, som NHS Couch to 5K men med mindre steg på slutet.' },
   { id: '10k', name: 'Dina första 10 km', weeks: 8, perWeek: 3,
-    description: 'För dig som kan springa 30 minuter utan paus. Tre pass i veckan: ett lugnt, ett med lite fart och ett långpass som växer från 35 till 55 minuter. Vecka 8 springer du 10 km.' },
+    description: 'För dig som kan springa 30 minuter utan paus. Tre pass i veckan: ett lugnt, ett med lite fart och ett långpass som växer från cirka 35 till 60 minuter, så att loppet blir högst en femtedel längre. Nästa vecka börjar när veckans långpass är gjort. Sista veckan springer du 10 km.' },
   { id: '15k', name: 'Dina första 15 km', weeks: 10, perWeek: 4,
     description: 'För dig som springer 10 km. Tre till fyra pass i veckan med ett långpass som växer från 55 till 90 minuter, en lättare vecka var fjärde vecka. Vecka 10 springer du 15 km.' },
   { id: '20k', name: 'Dina första 20 km', weeks: 12, perWeek: 4,
@@ -126,18 +127,19 @@ export const run: TrainingModule = {
     if (dw) {
       const plan = DISTANCE[dw.id];
       const QN = { strides: 'Lugnt + stegringar', tempo: 'Tempopass', intervals: 'Intervaller' };
-      const titles = slotsOf(dw.week).map((s) => (s === 'long' ? (dw.week.long === 'test' ? `${plan.km} km!` : `Långpass ${dw.week.long} min`) : s === 'quality' ? QN[dw.week.quality] : `Lugnt ${dw.week.easy} min`));
+      const longs = plannedLongs(dw.id, ctx.logs);
+      const titles = slotsOf(dw.week).map((s) => (s === 'long' ? (dw.week.long === 'test' ? `${plan.km} km!` : `Långpass ${longs[dw.index]} min`) : s === 'quality' ? QN[dw.week.quality] : `Lugnt ${dw.week.easy} min`));
       const n = plan.weeks.length;
       const marks = [Math.round(n / 4), Math.round(n / 2), Math.round((3 * n) / 4), n];
       return {
         program: p, week: dw.index + 1, label: `Vecka ${dw.index + 1} av ${n}`,
         thisWeek: titles.map((title, k) => ({ title, done: k < slotsOf(dw.week).length - dw.left.length, about: aboutTitle(title) })),
         why: RUN_WHY.distance,
-        milestones: marks.map((m) => { const l = plan.weeks[m - 1].long; return { label: l === 'test' ? `${plan.km} km` : `${l} min`, done: dw.index + 1 > m }; }),
+        milestones: marks.map((m) => { const l = longs[m - 1]; return { label: l === 'test' ? `${plan.km} km` : `${l} min`, done: dw.index + 1 > m }; }),
         ahead: ahead(ctx), after: afterProgram(ctx),
       };
     }
-    if (p.id in DISTANCE && programWeek(ctx.profile, ctx.now) >= DISTANCE[p.id as DistanceId].weeks.length) {
+    if (p.id in DISTANCE && programWeek(ctx.profile, ctx.now, ctx.logs) >= DISTANCE[p.id as DistanceId].weeks.length) {
       return { program: p, week: p.weeks, label: 'Programmet är klart',
         thisWeek: [{ title: 'Lugnt', done: done > 0 }, { title: 'Lugnt', done: done > 1 }], milestones: [{ label: 'Klart', done: true }], after: afterProgram(ctx) };
     }

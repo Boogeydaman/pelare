@@ -5,6 +5,7 @@ import type { CheckIn, PlannedSession, Profile, RunSegment, SessionLog } from '.
 import { RUN, RUN_WALK } from './config';
 import { painState } from './pain';
 import { fiveKPace } from './pace';
+import { plannedLongs, programProgress, raceFit, raceMinutes } from './race';
 import type { ModuleCtx } from '../types';
 import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
 
@@ -411,8 +412,22 @@ export const DISTANCE: Record<DistanceId, { km: number; name: string; weeks: Pla
   ] },
 };
 
-/** Calendar week of the program (0-based), counted in Mondays since the start. */
-export function programWeek(profile: Profile, now: Date): number {
+/**
+ * Week of the programme (0-based). Distance programmes (krav 5): programme weeks that move on when the long run
+ * is done – and the race week when the race date has come and the plan fits or you chose to go on. Other
+ * programmes: calendar weeks, counted in Mondays since the start.
+ */
+export function programWeek(profile: Profile, now: Date, logs: SessionLog[]): number {
+  const e = profile.enrollments.run;
+  if (e && e.programId in DISTANCE) {
+    const last = DISTANCE[e.programId as DistanceId].weeks.length - 1;
+    const { index } = programProgress(profile, logs, now);
+    if (e.raceDate && index < last && weekStart(new Date(e.raceDate)).getTime() === weekStart(now).getTime()) {
+      const fit = raceFit(profile, logs, now, { index });
+      if (fit && (fit.behind === 0 || e.raceAccepted)) return last;
+    }
+    return index;
+  }
   const started = new Date(profile.enrollments.run?.startedAt ?? now);
   const start = weekStart(started);
   // Minimum weeks pause the programme: the week after continues where it was.
@@ -428,7 +443,7 @@ export function distanceWeek(ctx: ModuleCtx): { id: DistanceId; index: number; w
   const id = runProgramId(ctx.profile);
   if (!isDistanceProgram(id)) return null;
   const p = DISTANCE[id as DistanceId];
-  const index = programWeek(ctx.profile, ctx.now);
+  const index = programWeek(ctx.profile, ctx.now, ctx.logs);
   if (index >= p.weeks.length) return null;
   const week = p.weeks[index];
   // Minimum week: only the quality session and the long run.
@@ -440,10 +455,15 @@ export function distanceWeek(ctx: ModuleCtx): { id: DistanceId; index: number; w
   return { id: id as DistanceId, index, week, left };
 }
 
-export function testDistance(km: number): PlannedSession {
-  const est = Math.round(km * 6.5);
+/**
+ * The race (krav 1): the distance at your easy pace. A planned exception to the spike guard – the long runs
+ * before it were raised so that it is at most about 1.2 × your longest run, and the week after is easy.
+ */
+export function testDistance(km: number, est = Math.round(km * 6.5), longest = 0): PlannedSession {
+  const more = longest > 0 ? Math.round((est / longest - 1) * 100) : 0;
   return plan('test', `Dina första ${km} km`, [seg('Gå igång', 5, 'gå'), seg(`${km} km i jämnt, lugnt tempo`, est, 'lugnt'), seg('Gå ner i varv', 5, 'gå')], `${km} km – tiden spelar ingen roll`, [
     `Veckans stora pass: du springer ${km} km för första gången. Börja lugnare än du tror att du behöver.`,
+    ...(more > 0 ? [`Loppet blir cirka ${more} % längre än ditt längsta pass. Det är planerat, och veckan efter är lätt.`] : []),
     'Tiden är inte viktig i dag – att ta dig runt i jämn fart är målet. Gå en bit om du behöver, det räknas ändå.',
   ], 'hårt');
 }
@@ -456,9 +476,10 @@ function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSessio
   const slot = chosen ?? d.left[0] ?? 'easy';
   const extra = d.left.length === 0;
   let s: PlannedSession;
-  if (slot === 'long' && d.week.long === 'test') s = testDistance(p.km);
+  if (slot === 'long' && d.week.long === 'test') s = testDistance(p.km, raceMinutes(d.id, ctx.logs), g.longestEasy);
   else if (slot === 'long') {
-    const target = d.week.long as number;
+    // Krav 1: the programme's long run, raised where needed before the race.
+    const target = plannedLongs(d.id, ctx.logs)[d.index] as number;
     // Krav 1: at most 10 % more than your longest continuous easy run, and within the spike guard.
     const grow = g.assumed ? target : Math.floor(g.longestEasy * RUN.spike);
     const m = Math.min(Math.max(20, Math.min(target, grow)), g.maxMin);
@@ -473,8 +494,11 @@ function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSessio
   const prev = d.index > 0 ? p.weeks[d.index - 1].long : null;
   const lighter = typeof d.week.long === 'number' && typeof prev === 'number' && d.week.long < prev;
   const n = slotsOf(d.week).length;
+  const { repeats } = programProgress(ctx.profile, ctx.logs, ctx.now);
   return { ...s, reasons: [
     { text: extra ? `${head} Veckans pass är gjorda – det här är extra, håll det lugnt.` : `${head} ${d.left.length === 1 ? 'Sista passet' : `Pass ${n - d.left.length + 1} av ${n}`} den här veckan.` },
+    ...(repeats >= 2 ? [{ text: `Vecka ${d.index + 1} har inte blivit klar två veckor i rad – långpasset nådde inte 90 % av planen. Gå gärna tillbaka en vecka under Löpning → Program, så blir ökningen lagom.` }]
+      : repeats === 1 ? [{ text: `Samma vecka igen: förra veckans långpass blev kortare än 90 % av planen. Programmet går vidare när långpasset är gjort.` }] : []),
     ...(lighter ? [{ text: 'Lättare vecka: kortare långpass så att kroppen hinner bygga upp sig inför nästa ökning.' }] : []),
     ...s.reasons,
   ] };
@@ -526,14 +550,15 @@ function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
   const out: AheadWeek[] = [];
   if (isDistanceProgram(id)) {
     const p = DISTANCE[id as DistanceId];
-    const from = programWeek(ctx.profile, ctx.now);
+    const from = programWeek(ctx.profile, ctx.now, ctx.logs);
+    const longs = plannedLongs(id as DistanceId, ctx.logs);
     // Interval sessions so far, plus this week's if it is still to come: 4 × 2 min until four are done.
     let ivDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
     if (p.weeks[from]?.quality === 'intervals' && !runs(ctx.logs).some((l) => l.type === 'intervals' && new Date(l.startedAt) >= weekStart(ctx.now))) ivDone++;
     for (let i = from + 1; i < p.weeks.length; i++) {
       const w = p.weeks[i];
       const prev = p.weeks[i - 1].long;
-      const sessions = slotsOf(w).map((s) => (s === 'long' ? (w.long === 'test' ? `${p.km} km – målloppet` : `Långpass ${w.long} min`) : s === 'quality'
+      const sessions = slotsOf(w).map((s) => (s === 'long' ? (w.long === 'test' ? `${p.km} km – målloppet` : `Långpass ${longs[i]} min`) : s === 'quality'
         ? (w.quality === 'tempo' ? `Tempopass ${i < 4 ? 12 : i < 8 ? 15 : 20} min` : w.quality === 'intervals' ? intervalLabel(ivDone++) : QUALITY[w.quality]) : `Lugnt ${w.easy} min`));
       out.push({ label: weekLabel(i - from, i + 1, p.weeks.length), sessions,
         note: w.long === 'test' ? `Veckan du springer ${p.km} km.` : typeof w.long === 'number' && typeof prev === 'number' && w.long < prev ? 'Lättare vecka – kroppen bygger upp sig inför nästa ökning.' : undefined });
@@ -598,7 +623,7 @@ export function afterProgram(ctx: ModuleCtx): { finished: boolean; soon: boolean
   const id = runProgramId(ctx.profile);
   const none = { finished: false, soon: false, test: false, steps: [] };
   if (id === 'walk' || id === 'maintain') return none;
-  const wk = programWeek(ctx.profile, ctx.now);
+  const wk = programWeek(ctx.profile, ctx.now, ctx.logs);
   let finished: boolean, soon: boolean;
   if (id === 'start') { const st = stage(ctx.profile, ctx.logs, ctx.recentCheckins); finished = st === 'done'; soon = st === 'done' || (st as number) >= STAGES.length - 3; }
   else { const n = id in DISTANCE ? DISTANCE[id as DistanceId].weeks.length : 8; finished = wk >= n; soon = wk >= n - 2; }

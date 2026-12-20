@@ -2,10 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { STAGES, guard, next, runLevel, runMin, segStats, stage, walkRun, walkRunRestDay } from './planner';
+import { DISTANCE, STAGES, guard, next, programWeek, testDistance, runLevel, runMin, segStats, stage, walkRun, walkRunRestDay } from './planner';
 import { MODULE, MODULE_LIST } from '../registry';
 import { coach } from '../../core/coach';
 import { painState } from './pain';
+import { easyPace, plannedLongs, programProgress, raceFit, raceMinutes } from './race';
 import { fiveKPace, paceZones } from './pace';
 import { paceStatus } from './Player';
 import { RULES } from '../../engine/rules';
@@ -233,5 +234,61 @@ describe('Krav 9: ärliga texter', () => {
     expect(texts.replace(/Studien styrde (intensiteten )?med puls/g, '')).not.toMatch(/puls|zon 2/i);
     expect(texts).not.toMatch(/halvmara/i);
     expect(RULES.distribution.level).toBe('D');
+  });
+});
+
+describe('Krav 5 och krav 1, andra delen: programveckor och loppet', () => {
+  const START = '2026-09-07T10:00:00'; // a Monday
+  const prof = (id: string, e: Record<string, unknown> = {}) => profile(id, { enrollments: { run: { programId: id, startedAt: START, ...e } } } as Partial<Profile>);
+  const at = (iso: string, type: string, run: number, longest = run, kmv?: number): SessionLog => ({
+    id: iso + type, module: 'run', type, title: type, startedAt: iso, minutes: run + 5, feel: 2, data: { kind: 'run', segmentsDone: 3, runMin: run, longestRun: longest, ...(kmv ? { distanceKm: kmv } : {}) },
+  });
+
+  it('ett missat långpass i programvecka 5 ger vecka 5 igen nästa kalendervecka', () => {
+    const longs = plannedLongs('10k', []);
+    expect(DISTANCE['10k'].weeks.length).toBe(8);
+    const logs: SessionLog[] = [];
+    // Weeks 1–4 done (long run on Saturday), week 5 only easy runs.
+    for (let w = 0; w < 4; w++) logs.push(at(new Date(new Date(START).getTime() + (w * 7 + 5) * DAY).toISOString(), 'long', longs[w] as number));
+    logs.push(at(new Date(new Date(START).getTime() + (4 * 7 + 2) * DAY).toISOString(), 'easy', 30));
+    const week6 = new Date(new Date(START).getTime() + 5 * 7 * DAY + 3600e3);
+    expect(programWeek(prof('10k'), week6, logs)).toBe(4);
+    expect(programProgress(prof('10k'), logs, week6).repeats).toBe(1);
+  });
+
+  it('10 km med lugnt tempo 7:00/km: loppveckan visar 70 min, sista långpasset minst 59', () => {
+    const longs = plannedLongs('10k', []);
+    expect(raceMinutes('10k', [])).toBe(70);
+    expect(longs[6]).toBeGreaterThanOrEqual(59);
+    // At most 10 % more from one long run to the next (the lighter week 4 aside).
+    // Raised step by step backwards from 59, the lighter week 4 as it was.
+    expect(longs.slice(0, 7)).toEqual([39, 42, 46, 35, 50, 54, 59]);
+    const build = [0, 1, 2, 4, 5, 6].map((i) => longs[i] as number);
+    for (let i = 1; i < build.length; i++) expect(build[i] / build[i - 1]).toBeLessThanOrEqual(1.1);
+    const t = testDistance(10, raceMinutes('10k', []), 59);
+    expect(t.minutes).toBe(80); // 70 + 10 min walking
+    expect(t.reasons.some((r) => /cirka 19 % längre/.test(r.text))).toBe(true);
+  });
+
+  it('med eget lugnt tempo från långpassen: 6:30/km ger 65 min', () => {
+    const logs = [at('2026-11-14T10:00:00', 'long', 52, 52, 8), at('2026-11-07T10:00:00', 'long', 48, 48, 7.4), at('2026-10-31T10:00:00', 'long', 45, 45, 6.9)];
+    expect(Math.round(easyPace(logs))).toBe(390);
+    expect(raceMinutes('10k', logs)).toBe(65);
+  });
+
+  it('10 km (8 veckor) med ett lopp om 6 veckor ger en varning vid start', () => {
+    const now = new Date('2026-11-16T10:00:00');
+    const p = profile('10k', { enrollments: { run: { programId: '10k', startedAt: now.toISOString() } } } as Partial<Profile>);
+    const f = raceFit(p, [], now, { index: 0, raceDate: '2026-12-26' })!;
+    expect(f.weeksLeft).toBe(6);
+    expect(f.behind).toBe(2);
+    expect(raceFit(p, [], now, { index: 0, raceDate: '2027-01-09' })!.behind).toBe(0);
+  });
+
+  it('loppet läggs inte i loppveckan när planen inte hunnits – bara om du har valt att fortsätta', () => {
+    const now = new Date('2026-12-21T10:00:00');
+    const e = { raceDate: '2026-12-26' };
+    expect(programWeek(prof('10k', e), now, [])).toBeLessThan(7);
+    expect(programWeek(prof('10k', { ...e, raceAccepted: true }), now, [])).toBe(7);
   });
 });

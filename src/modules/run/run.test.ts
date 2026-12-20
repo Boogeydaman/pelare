@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Feel, Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { DISTANCE, STAGES, weekSwaps, afterProgram, ahead, entryWeek, startForWeek, programWeek, distanceWeek, easyShare, guard, next, segStats, stage, type DistanceId } from './planner';
+import { DISTANCE, STAGES, weekSwaps, afterProgram, ahead, entryWeek, programWeek, distanceWeek, easyShare, guard, next, segStats, stage, type DistanceId } from './planner';
 
 const NOW = new Date('2026-11-20T17:00:00');
 const ago = (d: number) => new Date(NOW.getTime() - d * 864e5).toISOString();
@@ -180,9 +180,9 @@ describe('Nytt program tar vid där du är', () => {
     expect(e.week).toBeGreaterThan(0);
     expect(DISTANCE['10k'].weeks[e.week].long as number).toBeGreaterThan(35);
     expect(e.week).toBeLessThanOrEqual(DISTANCE['10k'].weeks.length - 4); // a real build-up is left
-    // The start date puts the programme in that week now.
-    const started = { ...p, enrollments: { run: { programId: '10k', startedAt: startForWeek(e.week, now) } } } as unknown as Profile;
-    expect(programWeek(started, now)).toBe(e.week);
+    // The programme starts in that week now (krav 5: programme weeks – week0 is where it starts).
+    const started = { ...p, enrollments: { run: { programId: '10k', startedAt: now.toISOString(), week0: e.week } } } as unknown as Profile;
+    expect(programWeek(started, now, [])).toBe(e.week);
   });
   it('utan loggade pass: vecka 1', () => {
     expect(entryWeek('10k', p, [], now).week).toBe(0);
