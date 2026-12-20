@@ -172,6 +172,8 @@ export interface SessionLog {
   plan?: PlannedSession; // snapshot, for "Kör igen"
   replaces?: ModuleId; // "Jag tränade något annat i dag": counts as that pillar's session
   pain?: number; // 0–10, pain during the session (hip rehab, pain-monitoring model)
+  painSpot?: PainSpot; // running, krav 3: where it hurt
+  effort?: number; // krav 6: how hard the session was, 1–10
   form?: Feeling; // the day form when the session was done
   sample?: boolean; // seeded example data
 }

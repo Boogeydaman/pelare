@@ -7,8 +7,9 @@ import { MODULE } from '../../modules/registry';
 import type { ModuleCtx } from '../../modules/types';
 import { Segmented } from '../ui/kit';
 import { ContentList, Meta } from './content';
+import { PainFields } from '../../modules/run/painui';
 
-export type DayForm = Pick<CheckIn, 'feeling' | 'minutes' | 'place'>;
+export type DayForm = Pick<CheckIn, 'feeling' | 'minutes' | 'place' | 'pain'>;
 
 export function DayFormFields({ value, onChange, compact }: { value: DayForm; onChange: (p: Partial<DayForm>) => void; compact?: boolean }) {
   const label = (t: string) => <div className={`mb-2 text-ink2 ${compact ? 'text-[13px]' : 'text-[14px]'}`}>{t}</div>;
@@ -18,6 +19,7 @@ export function DayFormFields({ value, onChange, compact }: { value: DayForm; on
         <Segmented label="Känsla" value={value.feeling} onChange={(v) => onChange({ feeling: v })}
           options={[{ value: 'pigg', label: 'Pigg' }, { value: 'okej', label: 'Okej' }, { value: 'trott', label: 'Trött' }, { value: 'sjuk', label: 'Sjuk' }]} />
       </div>
+      <PainFields compact={compact} value={value.pain} onChange={(pain) => onChange({ pain })} />
       <div>{label('Hur mycket tid har du?')}
         <Segmented label="Tid" value={value.minutes} onChange={(v) => onChange({ minutes: v })} options={[20, 30, 45, 60, 90].map((n) => ({ value: n, label: String(n) }))} />
       </div>

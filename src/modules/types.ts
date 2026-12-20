@@ -83,6 +83,8 @@ export interface TrainingModule {
   LogForm: FC<LogFormProps>;
   /** Optional extra settings shown on the module's program page (e.g. mobility focus areas). */
   ProgramExtra?: FC;
+  /** A note for Today, shown above the suggestions (e.g. no running today because of pain). */
+  todayNote?: (ctx: ModuleCtx) => string | undefined;
   /** Optional extra content on Framsteg (e.g. list of exercises) and on a library item (e.g. its history). */
   ProgressExtra?: FC;
   LibraryExtra?: FC<{ id: string }>;

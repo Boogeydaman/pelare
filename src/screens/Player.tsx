@@ -1,10 +1,11 @@
 import { Trophy, X } from 'lucide-react';
+import { PainFields } from '../modules/run/painui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useCtx } from '../core/ctx';
 import { saveSession, setActive, uid, useActive } from '../core/db';
 import { fmtClock } from '../core/format';
-import type { Feel, LogData, SessionLog } from '../core/types';
+import type { Feel, LogData, Pain, SessionLog } from '../core/types';
 import { MODULE, MODULE_LIST } from '../modules/registry';
 import { ACCENT, Dim, ON, OnButton, useHold } from '../shared/player/parts';
 import { inRehab } from '../rehab/state';
@@ -84,6 +85,8 @@ export function DonePage() {
   const [feel, setFeel] = useState<Feel>(2);
   const [km, setKm] = useState('');
   const [pain, setPain] = useState<number | null>(null);
+  const [runPain, setRunPain] = useState<Pain | undefined>(undefined);
+  const [effort, setEffort] = useState<number | null>(null);
   // GPS distance from the run player, ready to adjust.
   useEffect(() => {
     if (active?.result?.kind === 'run' && active.result.distanceKm) setKm(String(active.result.distanceKm).replace('.', ','));
@@ -117,7 +120,7 @@ export function DonePage() {
   const save = async () => {
     const d = Number(km.replace(',', '.'));
     const data = log.module === 'run' && km.trim() && !Number.isNaN(d) ? { kind: 'run' as const, ...(log.data?.kind === 'run' ? log.data : {}), distanceKm: d } : log.data;
-    await saveSession({ ...log, feel, data, ...(pain !== null ? { pain } : {}) });
+    await saveSession({ ...log, feel, data, ...(pain !== null ? { pain } : {}), ...(runPain ? { pain: runPain.level, painSpot: runPain.spot } : {}), ...(effort !== null ? { effort } : {}) });
     await setActive(null);
     nav(active.from || '/idag', { replace: true });
   };
@@ -149,6 +152,23 @@ export function DonePage() {
           <Segmented label="Känsla" value={feel} onChange={setFeel} options={[{ value: 1, label: 'Lätt' }, { value: 2, label: 'Lagom' }, { value: 3, label: 'Tungt' }]} />
           {log.module === 'run' && log.type === 'walkrun' && <p className="mt-2 text-[14px] text-ink2">Lätt eller lagom låser upp nästa steg. Tungt betyder samma steg igen.</p>}
         </div>
+        {(log.module === 'run' || log.module === 'gym') && !/^hip\d_/.test(log.type) && log.type !== 'walk' && (
+          <div className="rise mt-6" style={{ animationDelay: '250ms' }}>
+            <div className="mb-2 text-[14px] text-ink2">Hur ansträngande var passet? (1–10)</div>
+            <div className="grid grid-cols-5 gap-2" role="group" aria-label="Ansträngning">
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                <button key={n} onClick={() => setEffort(n)} aria-pressed={effort === n}
+                  className={`num h-11 rounded-xl text-[15px] font-semibold ${effort === n ? 'bg-ink text-paper' : 'bg-ink/[0.06]'}`}>{n}</button>
+              ))}
+            </div>
+            <p className="mt-2 text-[13px] text-ink2">1 = som att vila, 5 = jobbigt men behagligt, 10 = det hårdaste du klarar.</p>
+          </div>
+        )}
+        {log.module === 'run' && !['walk', 'bike'].includes(log.type) && (
+          <div className="rise mt-6" style={{ animationDelay: '255ms' }}>
+            <PainFields label="Gjorde det ont under passet?" after value={runPain} onChange={setRunPain} />
+          </div>
+        )}
         {/^hip\d_/.test(log.type) && (
           <div className="rise mt-6" style={{ animationDelay: '260ms' }}>
             <div className="mb-2 text-[14px] text-ink2">Hur ont gjorde det under passet? (0–10)</div>

@@ -121,7 +121,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   const lightOnly = tired || hardToday || streak >= 2;
   const replacedToday = todayLogs.some((l) => l.replaces);
   // The day's main work is done: say what that means for the rest of the day – not rules about today's own session.
-  const doneToday = todayLogs.filter((l) => !isCore(l) && (l.replaces || ((l.module === 'gym' || l.module === 'run') && l.type !== 'walk')));
+  const doneToday = todayLogs.filter((l) => !isCore(l) && (l.replaces || ((l.module === 'gym' || l.module === 'run') && !['walk', 'bike'].includes(l.type))));
   if (replacedToday) notes.push({ text: 'Du har tränat något annat i dag och det räknas som dagens pass. Inget mer behövs – vill du göra något blir det lugnt.' });
   else if (doneToday.length) notes.push({ text: hardToday ? 'Dagens hårda pass är gjort. Resten av dagen är för återhämtning – en lugn promenad eller stretch går bra.' : 'Dagens pass är gjort. Vill du göra något mer blir det lugnt.' });
   else if (hardToday) notes.push({ text: 'Du har redan kört ett hårt pass i dag, så resten av dagen blir lugn.' });
@@ -141,7 +141,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   // Running on consecutive days: the tissues that take the impact (tendons, bone) adapt more slowly than
   // heart and lungs, so a rest day between runs lowers the injury risk – above all for newer runners.
   // Never three days in a row; the day after a run only an easy run, and only when the week needs it.
-  const ranOn = (d: number) => logs.some((l) => l.module === 'run' && l.type !== 'walk' && isSameDay(l.startedAt, new Date(now.getTime() - d * DAY)));
+  const ranOn = (d: number) => logs.some((l) => l.module === 'run' && !['walk', 'bike'].includes(l.type) && isSameDay(l.startedAt, new Date(now.getTime() - d * DAY)));
   const ranYesterday = ranOn(1);
   const ranTwoDays = ranYesterday && ranOn(2);
 
@@ -189,8 +189,8 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
       let blocked: string | undefined;
       if (lightOnly && hard) blocked = 'lugn dag';
       if (hard && (load.legs ?? 0) >= 0.8 && recentHardLegs) blocked = 'benen behöver 24 timmar mellan tunga ben och hård löpning';
-      if (m.id === 'run' && s.type !== 'walk' && ranTwoDays) blocked = 'löpning tre dagar i rad';
-      else if (m.id === 'run' && s.type !== 'walk' && ranYesterday && (hard || left < daysLeft)) blocked = 'löpning dag efter dag';
+      if (m.id === 'run' && !['walk', 'bike'].includes(s.type) && ranTwoDays) blocked = 'löpning tre dagar i rad';
+      else if (m.id === 'run' && !['walk', 'bike'].includes(s.type) && ranYesterday && (hard || left < daysLeft)) blocked = 'löpning dag efter dag';
 
       const fatigue = (load.legs ?? 0) * body.legs + (load.upper ?? 0) * body.upper;
       const fit = s.minutes <= checkin.minutes ? 0.1 : -0.4;
@@ -239,6 +239,8 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
     else if (b === 'löpning dag efter dag') notes.push({ text: 'Du sprang i går, så ingen löpning i dag. En vilodag mellan löppassen låter senor och skelett återhämta sig och sänker skaderisken – veckans löppass hinns ändå.', source: '19' });
     else notes.push({ text: `Inga hårda benpass eller hårda löppass i dag: ${b}.`, source: '16' });
   }
+  // Notes a module wants on Today (running, krav 3: no running today because of pain).
+  for (const m of modules) { const t = m.todayNote?.(ctx); if (t) notes.push({ text: t }); }
   if (aerobicBehind && !doneToday.length) notes.push({ text: `Du har ${aerobicMin} av 150 minuters kondition den här veckan, så löpning väger lite tyngre i dag.`, source: '25' });
 
   const gymW = week.find((w) => w.module === 'gym');

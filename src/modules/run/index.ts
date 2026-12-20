@@ -2,9 +2,10 @@ import { Footprints } from 'lucide-react';
 import { createElement } from 'react';
 import type { LibraryItem, Metric, ProgramOption, SessionLog } from '../../core/types';
 import { Field, NumberInput, QuickLog, parseNum } from '../../shared/ui/fields';
-import { fmt1, isMinWeek, rehabCautious, runsPerWeekOf, thisWeek, weeklySeries } from '../common';
+import { fmt1, isMinWeek, runProgramId, rehabCautious, runsPerWeekOf, thisWeek, weeklySeries } from '../common';
 import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from './planner';
 import { RunLevelSetting } from './level';
+import { painState } from './pain';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
@@ -87,7 +88,8 @@ export const run: TrainingModule = {
   nextSession: next,
   candidates(ctx) {
     const n = next(ctx);
-    if (n.type === 'walk') return [n]; // hip rehab: walking only
+    if (n.type === 'walk' || n.type === 'bike') return [n]; // hip rehab: walking only; pain 4–5: cycling instead (krav 3)
+    if (n.type === 'painrest') return []; // pain 6+: no running today (krav 3) – the note says why
     const g = guard(ctx.profile, ctx.logs, ctx.now);
     const short = stage(ctx.profile, ctx.logs) === 'done' ? easy(20, g) : n;
     return n.id === short.id ? [n] : [n, { ...short, id: 'run:easy20' }];
@@ -193,6 +195,11 @@ export const run: TrainingModule = {
 
   Player: RunPlayer,
   ProgramExtra: RunLevelSetting,
+  todayNote: (ctx) => {
+    if (runProgramId(ctx.profile) === 'walk') return undefined;
+    const ps = painState(ctx);
+    return ps.mode === 'none' ? [ps.text, ps.seeCare].filter(Boolean).join(' ') : undefined;
+  },
   ProgressExtra: RunStats,
   LogForm,
   records(prev, log) {

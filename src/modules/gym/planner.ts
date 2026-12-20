@@ -1,6 +1,7 @@
 // Gym planner: picks exercises for the place, sets loads with double progression,
 // climbs bodyweight ladders and tracks weekly volume per muscle.
 import { fmtDate, isSameDay, weekStart } from '../../core/format';
+import { LOWER_BODY } from '../run/pain';
 import type { ExerciseResult, GymBlock, PlannedSession, Profile, SessionLog, StrengthItem, Where } from '../../core/types';
 import { type CoreDay, type Priority, BLOCK_WEEKS, CORE_DAYS, STANDARD_CORE, LOW_BACK, STRENGTH_TAG, STRETCH_TAG, TRANSITION_MIN, UNILATERAL, WORK_SEC, BARBELL_HINGE, BIG_MUSCLES, COACH_DIVISOR, COEF_OVERRIDE, DROP_PCT, EASY_SET_FACTOR, GOAL_SCALE, MUSCLE_TARGET, PRIORITY_SCALE, REFERENCE_SETS, SEC_PER_SET, SESSION_CAP, WEEK_CAP, RIR_FATIGUE, RIR_OF_FEEL, STEPS_BY_RIR, TAU_BIG, TAU_SMALL, TIRED_AT } from './config';
 import type { ModuleCtx } from '../types';
@@ -758,6 +759,8 @@ export function build(ctx: ModuleCtx, tpl: SessionTemplate, opts: { minutes?: nu
 
   const reasons = [
     ...(deload ? ['Deloadvecka: halva seten, samma vikt och reps i botten av intervallet. Tröttheten hinner släppa – nästa vecka är du starkare.'] : []),
+    // Running, krav 3: pain in the lower body.
+    ...(ctx.checkin.pain && ctx.checkin.pain.level > 0 && LOWER_BODY.includes(ctx.checkin.pain.spot) ? ['Byt eller hoppa över övningar som gör ondare än 3 av 10.'] : []),
     ...(opts.reasons ?? []),
     ...fitted,
     ...(low.length ? [`${low.map((m) => `${MUSCLE_NAME[m]} ${fmtKg(week[m])} av ${fmtKg(aimOf(T, m))}`).join(', ')} set de senaste sju dagarna.`] : []),

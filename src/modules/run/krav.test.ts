@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
 import { guard, next, runLevel, runMin, segStats } from './planner';
+import { painState } from './pain';
 
 const DAY = 864e5;
 const NOW = new Date('2026-11-20T17:00:00');
@@ -104,5 +105,49 @@ describe('Krav 2: volymen krymper inte av sig själv', () => {
       expect(types.some((t) => ['strides', 'intervals', 'tempo'].includes(t)), `vecka ${wk + 1}: ${types}`).toBe(true);
       for (const m of easyLen) expect(m, `vecka ${wk + 1}`).toBe(40);
     }
+  });
+});
+
+describe('Krav 3: smärta', () => {
+  const base = [log(2, 'easy', 25), log(5, 'intervals', 30, 10), log(7, 'long', 33), log(9, 'easy', 25), log(12, 'easy', 25)];
+  const withCheckin = (c: Partial<ModuleCtx['checkin']>, logs = base, recent: ModuleCtx['recentCheckins'] = []) => {
+    const x = ctx(profile('5k'), logs);
+    return { ...x, checkin: { ...x.checkin, ...c }, recentCheckins: recent };
+  };
+
+  it('smärta 5/10 i vaden ger cykel, inte löpning', () => {
+    const s = next(withCheckin({ pain: { spot: 'halsena', level: 5 } }));
+    expect(s.type).toBe('bike');
+    expect(runMin({ ...log(0, 'bike', 30), data: { kind: 'run', runMin: 30 } })).toBe(0);
+  });
+
+  it('smärta 6/10: ingen löpning och uppmaning att kontakta vården', () => {
+    const c = withCheckin({ pain: { spot: 'kna', level: 7 } });
+    expect(next(c).type).toBe('painrest');
+    expect(painState(c).text).toMatch(/fysioterapeut/);
+  });
+
+  it('smärta 2/10 som är värre nästa morgon: lugnt nästa löppass och nivån 20 % lägre', () => {
+    // A hard session would be next (intervals not done this week, three runs in 30 days, one this week).
+    const logs = [{ ...log(1, 'easy', 25), pain: 2, painSpot: 'halsena' as const }, ...base.slice(2)];
+    const before = next(withCheckin({}, logs));
+    expect(before.effort).toBe('hårt');
+    const after = next(withCheckin({ painTrend: 'varre' }, logs));
+    expect(after.effort).not.toBe('hårt');
+    expect(runLevel(profile('5k'), logs, NOW)).toBe(Math.floor(33 * 1.1));
+    expect(runLevel(profile('5k', { runDrops: [NOW.toISOString()] }), logs, NOW)).toBe(Math.floor(33 * 0.8 * 1.1));
+    // Still locked until two runs in a row are without pain over 3.
+    const later = [{ ...log(-1, 'easy', 25) }, ...logs];
+    const c = { ...withCheckin({}, later, [{ date: NOW.toISOString().slice(0, 10), feeling: 'okej', minutes: 60, place: 'gym', painTrend: 'varre' }]), now: new Date(NOW.getTime() + 2 * DAY) };
+    expect(painState(c).hardLocked).toBe(true);
+    const twice = { ...c, logs: [{ ...log(-1.5, 'easy', 25) }, ...later] };
+    expect(painState(twice).hardLocked).toBe(false);
+  });
+
+  it('ont på samma plats i 14 dagar utan förbättring ger förslag om fysioterapeut', () => {
+    const day = (d: number) => new Date(NOW.getTime() - d * DAY).toISOString().slice(0, 10);
+    const recent = [13, 9, 5, 2].map((d) => ({ date: day(d), feeling: 'okej' as const, minutes: 45, place: 'gym' as const, pain: { spot: 'skenben' as const, level: 2 } }));
+    expect(painState(withCheckin({ pain: { spot: 'skenben', level: 2 } }, base, recent)).seeCare).toMatch(/fysioterapeut/);
+    expect(painState(withCheckin({ pain: { spot: 'skenben', level: 1 } }, base, recent)).seeCare).toBeUndefined();
   });
 });

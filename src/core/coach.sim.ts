@@ -41,7 +41,7 @@ export function simulateCoach(setup: CoachSetup, weeks: number, seed = 1) {
   const monday = new Date('2026-01-05T00:00:00').getTime();
   const hardLegs = (l: SessionLog) => { const ld = MODULE_LIST.find((m) => m.id === l.module)?.load(l); return !!ld?.hard && (ld.legs ?? 0) >= 0.8; };
   const isHard = (l: SessionLog) => !l.type.startsWith('core') && !!MODULE_LIST.find((m) => m.id === l.module)?.load(l).hard;
-  const isRun = (l: SessionLog) => l.module === 'run' && l.type !== 'walk';
+  const isRun = (l: SessionLog) => l.module === 'run' && !['walk', 'bike'].includes(l.type);
   const stats = { weeks: 0, gymShort: 0, runShort: 0, changes: 0, unexplained: 0 };
 
   for (let day = 0; day < weeks * 7; day++) {

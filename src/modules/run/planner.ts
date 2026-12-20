@@ -3,6 +3,7 @@
 import { weekStart } from '../../core/format';
 import type { PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
 import { RUN } from './config';
+import { painState } from './pain';
 import type { ModuleCtx } from '../types';
 import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
 
@@ -261,7 +262,26 @@ export function test5k(): PlannedSession {
 
 /** The next session; when the programme is finished it says so, and where to choose how to go on. */
 export function next(ctx: ModuleCtx): PlannedSession {
-  const s = nextSession(ctx);
+  if (runProgramId(ctx.profile) === 'walk') return nextSession(ctx);
+  // Krav 3: pain changes today's run.
+  const ps = painState(ctx);
+  const care = ps.seeCare ? [{ text: ps.seeCare }] : [];
+  if (ps.mode === 'none') return { ...plan('painrest', 'Ingen löpning i dag', [], 'Vila från löpningen', [ps.text!, ...care.map((c) => c.text)]), content: { kind: 'rest', text: ps.text! }, penalty: 3 };
+  let s = nextSession(ctx);
+  if (ps.mode === 'bike') return bike(Math.min(ctx.checkin.minutes, Math.max(20, s.minutes)), [ps.text!, ...care.map((c) => c.text)]);
+  if (ps.hardLocked && s.effort === 'hårt') { const g = guard(ctx.profile, ctx.logs, ctx.now); s = easy(easyMinutes(ctx, g), g); }
+  if (ps.text || care.length) s = { ...s, reasons: [...(ps.text ? [{ text: ps.text }] : []), ...care, ...s.reasons] };
+  return withProgramDone(ctx, s);
+}
+
+/** Krav 3: cycling or cross-trainer instead of running – easy, the same time. Not running minutes in the guard. */
+export function bike(minutes: number, reasons: string[]): PlannedSession {
+  return plan('bike', 'Cykel eller crosstrainer', [seg('Lugn cykel eller crosstrainer', minutes, 'lugnt')], `${minutes} min i lugnt tempo`, [
+    ...reasons, 'Räknas som ett lugnt pass i veckan, men inte som löpning i skadevakten.',
+  ]);
+}
+
+function withProgramDone(ctx: ModuleCtx, s: PlannedSession): PlannedSession {
   if (!afterProgram(ctx).finished) return s;
   return { ...s, reasons: [{ text: 'Programmet är klart – bra jobbat! Du tränar vidare som vanligt tills du väljer hur du vill fortsätta under Löpning → Program.' }, ...s.reasons] };
 }
