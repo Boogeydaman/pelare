@@ -122,7 +122,9 @@ export function stage(profile: Profile, logs: SessionLog[], checkins: CheckIn[] 
     const day = l.startedAt.slice(0, 10);
     const next = new Date(t + DAY).toISOString().slice(0, 10);
     const worse = checkins.some((c) => (c.date === next || c.date === day) && (c.painTrend === 'lika' || c.painTrend === 'varre'));
-    const ok = l.feel !== 3 && (l.effort ?? 0) <= RUN_WALK.maxEffort && (l.pain ?? 0) <= RUN_WALK.maxPain && !worse && !dayAfterRun
+    // A step trimmed by the spike guard (fewer running minutes than the step holds) does not count as done.
+    const full = l.data?.kind !== 'run' || l.data.runMin === undefined || l.data.runMin >= stageMin(Math.min(st, STAGES.length - 1)) - 0.5;
+    const ok = full && l.feel !== 3 && (l.effort ?? 0) <= RUN_WALK.maxEffort && (l.pain ?? 0) <= RUN_WALK.maxPain && !worse && !dayAfterRun
       && steps.filter((x) => t - x < 7 * DAY).length < RUN_WALK.stepsPerWeek;
     if (ok) { st++; steps.push(t); }
     if (st >= STAGES.length) return 'done';
@@ -183,7 +185,8 @@ export function guard(profile: Profile, logs: SessionLog[], now: Date): Guard {
  * (profile.runDrops) lowers it, 20 % each time. Easy runs are 70 % of it.
  */
 export function runLevel(profile: Profile, logs: SessionLog[], now: Date): number | null {
-  const all = running(logs).filter((l) => longestRun(l) > 0).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  // Krav 1: the race is a planned exception – it does not raise the level.
+  const all = running(logs).filter((l) => longestRun(l) > 0 && l.type !== 'test').sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   if (!all.length) return null;
   // Drop events: the run after a break of 10+ days (or now, if the break is still going on), and runDrops.
   const events: number[] = (profile.runDrops ?? []).map((d) => new Date(d).getTime());
@@ -233,6 +236,51 @@ export function walkRun(st: number): PlannedSession {
   ]);
 }
 
+/**
+ * The long run's ceiling outside a programme week: 40 min in Snabbare 5 km, 30 after Dina första 5 km, and after
+ * a finished distance programme its longest planned long run – the form is kept until you choose the next step, it does not keep
+ * growing by itself.
+ */
+export function longCap(profile: Profile, logs: SessionLog[]): number {
+  const id = runProgramId(profile);
+  if (id === '5k') return RUN.long5k;
+  if (id === 'start') return STAGES[STAGES.length - 1].run;
+  if (id in DISTANCE) return Math.max(...plannedLongs(id as DistanceId, logs).filter((x): x is number => typeof x === 'number'));
+  return Infinity;
+}
+
+/** Running minutes in a walk-run stage. */
+const stageMin = (st: number) => STAGES[st].run * STAGES[st].reps;
+
+/**
+ * Krav 1 and 8: walk-run within the spike guard. A step that holds more running minutes than the guard allows
+ * keeps its pattern, but the last running bouts get shorter (and their walks go) – so the volume grows at most
+ * 10 % a session while the steps follow krav 8. The step counts as done only when it was done in full.
+ */
+export function fitWalk(s: PlannedSession, g: Guard): PlannedSession {
+  if (s.content.kind !== 'run' || g.assumed || g.restart) return s;
+  // In seconds: 10 % of 8 minutes is 48 seconds, so that a small step can grow too.
+  const exact = (segs: RunSegment[]) => segs.reduce((a, x) => a + (x.effort === 'gå' ? 0 : x.seconds / 60), 0);
+  let over = exact(s.content.segments) - g.longestMin * RUN.spike;
+  if (over <= 0) return s;
+  const segs = [...s.content.segments];
+  for (let k = segs.length - 1; k >= 0 && over > 0; k--) {
+    if (segs[k].effort !== 'lugnt') continue;
+    const m = segs[k].seconds / 60;
+    const cut = Math.min(over, m - 1);
+    if (over >= m && segs.filter((x) => x.effort === 'lugnt').length > 1) {
+      // Drop the whole bout and the walk before it.
+      over -= m; segs.splice(k, 1); if (segs[k - 1]?.effort === 'gå' && k - 1 > 0) segs.splice(k - 1, 1);
+      continue;
+    }
+    segs[k] = { ...segs[k], seconds: Math.round((m - cut) * 60) }; over -= cut;
+  }
+  const fitted = segStats(segs).runMin;
+  return { ...s, minutes: total(segs), content: { kind: 'run', segments: segs },
+    summary: `${s.summary} – ${fitted} min löpning i dag`,
+    reasons: [{ text: `Skadevakten: ${fitted} minuters löpning i dag, högst 10 % mer än ditt längsta pass senaste 30 dagarna. Steget räknas som klart när du har gjort hela.` }, ...s.reasons] };
+}
+
 export function easy(minutes: number, g: Guard): PlannedSession {
   const m = Math.max(15, Math.min(minutes, g.maxMin));
   return plan('easy', 'Lugn runda', [seg('Gå igång', 3, 'gå'), seg('Lugn löpning', m, 'lugnt'), seg('Gå ner i varv', 2, 'gå')], `${m} min i pratbart tempo`, [
@@ -278,6 +326,13 @@ export function fit(s: PlannedSession, g: Guard): PlannedSession {
   };
   trim(0, 5); trim(segs.length - 1, 3);
   for (let i = 0; i < segs.length && over > 0.5; i++) trim(i, 5);
+  if (over > 0.5) {
+    // Still too much running for the guard (after a break): 4 × 2 min instead of 4 × 4, then strides, then easy.
+    const why = { text: `Kortare pass i dag: högst ${g.maxMin} min löpning enligt skadevakten [19], så du bygger upp igen först.` };
+    const shorter = s.type === 'intervals' && !s.summary.startsWith('4 × 2') ? intervals(0, true) : s.type !== 'strides' && s.type !== 'easy' ? strides() : null;
+    const f = shorter ? fit(shorter, g) : easy(g.maxMin, g);
+    return { ...f, reasons: [why, ...f.reasons.filter((r) => !/skadevakten/.test(r.text))] };
+  }
   return { ...s, minutes: total(segs), content: { kind: 'run', segments: segs },
     reasons: [...s.reasons, { text: `Lite kortare uppvärmning och nedjogg i dag: högst ${g.maxMin} min löpning enligt skadevakten [19].` }] };
 }
@@ -363,7 +418,7 @@ function nextSession(ctx: ModuleCtx): PlannedSession {
     // After two weeks off, repeat the previous walk-run step; after 30 days, a step within the spike guard (krav 1, 8).
     const g = guard(ctx.profile, ctx.logs, ctx.now);
     const s = gap >= RUN.spikeDays ? stageWithin(st - 1, g.maxMin) : gap >= RUN_WALK.backDays ? Math.max(0, st - 1) : st;
-    const p = walkRun(s);
+    const p = fitWalk(walkRun(s), g);
     const out = gap >= RUN_WALK.backDays ? { ...p, reasons: [{ text: `${gap} dagar sedan senaste löppasset – du kör ${s === st - 1 ? 'förra steget' : `steg ${s + 1}`} igen innan du går vidare.` }, ...p.reasons] } : p;
     // Krav 8: never walk-run two days in a row – the module offers nothing today (see candidates).
     if (walkRunRestDay(ctx)) return { ...out, penalty: 3, reasons: [{ text: 'Du sprang i går. Gå-spring kräver en vilodag emellan: flåset hänger med fort, men senor och skelett behöver dagen för att hinna anpassa sig.' }, ...out.reasons] };
@@ -386,7 +441,7 @@ function nextSession(ctx: ModuleCtx): PlannedSession {
   if (goal === 'maintain') return maintainSession(ctx, g, week, minW);
   if (goal !== 'start' && base >= 3 && (week.length >= 1 || minW) && !week.some((l) => l.type === 'intervals')) return fit(intervals(intervalsDone), g);
   const lv = runLevel(ctx.profile, ctx.logs, ctx.now) ?? undefined;
-  const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, goal === '5k' ? RUN.long5k : Infinity, lv) : null;
+  const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, longCap(ctx.profile, ctx.logs), lv) : null;
   if (lp) return lp;
   return easy(easyMinutes(ctx, g), g);
 }
@@ -477,7 +532,9 @@ export function distanceWeek(ctx: ModuleCtx): { id: DistanceId; index: number; w
   const left: Slot[] = isMinWeek(ctx.profile, ctx.now) ? ['quality', 'long'] : [...slotsOf(week)];
   for (const l of runs(ctx.logs).filter((x) => new Date(x.startedAt) >= weekStart(ctx.now))) {
     const k = left.indexOf(slotOfLog(l));
-    if (k >= 0) left.splice(k, 1); else if (left.length) left.shift();
+    // Another kind of run takes the place of an easy or quality session – never of the long run (krav 5: the
+    // programme moves on when the long run is done).
+    if (k >= 0) left.splice(k, 1); else { const o = left.findIndex((x) => x !== 'long'); if (o >= 0) left.splice(o, 1); }
   }
   return { id: id as DistanceId, index, week, left };
 }
@@ -529,7 +586,7 @@ function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSessio
   return { ...s, reasons: [
     { text: extra ? `${head} Veckans pass är gjorda – det här är extra, håll det lugnt.` : `${head} ${d.left.length === 1 ? 'Sista passet' : `Pass ${n - d.left.length + 1} av ${n}`} den här veckan.` },
     ...(repeats >= 2 ? [{ text: `Vecka ${d.index + 1} har inte blivit klar två veckor i rad – långpasset nådde inte 90 % av planen. Gå gärna tillbaka en vecka under Löpning → Program, så blir ökningen lagom.` }]
-      : repeats === 1 ? [{ text: `Samma vecka igen: förra veckans långpass blev kortare än 90 % av planen. Programmet går vidare när långpasset är gjort.` }] : []),
+      : repeats === 1 ? [{ text: `Samma vecka igen: förra veckans långpass blev kortare än planen – minst 90 %, och före loppet minst så långt att loppet blir högst en femtedel längre. Programmet går vidare när långpasset är gjort.` }] : []),
     ...(lighter ? [{ text: 'Lättare vecka: kortare långpass så att kroppen hinner bygga upp sig inför nästa ökning.' }] : []),
     ...s.reasons,
   ] };
@@ -727,7 +784,7 @@ export function weekSwaps(ctx: ModuleCtx, today: PlannedSession): RunSwap[] {
     const week = runs(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
     const intervalsDone = runs(ctx.logs).filter((l) => l.type === 'intervals').length;
     if (id !== 'start' && !week.some((l) => l.type === 'intervals')) out.push(fit(intervals(intervalsDone), g));
-    const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, id === '5k' ? RUN.long5k : Infinity, runLevel(ctx.profile, ctx.logs, ctx.now) ?? undefined) : null;
+    const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, longCap(ctx.profile, ctx.logs), runLevel(ctx.profile, ctx.logs, ctx.now) ?? undefined) : null;
     if (lp) out.push(lp);
     out.push(easy(easyMinutes(ctx, g), g));
   }

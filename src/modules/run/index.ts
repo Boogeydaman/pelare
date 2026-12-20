@@ -113,8 +113,12 @@ export const run: TrainingModule = {
     ];
   },
   weekly: (ctx) => {
-    const normal = distanceWeek(ctx)?.week.runs ?? (program(ctx).id === 'walk' ? runsPerWeekOf(ctx.profile) : program(ctx).perWeek);
-    return { done: thisWeek(ctx, 'run').length, target: isMinWeek(ctx.profile, ctx.now) ? Math.min(2, normal) : normal, unit: 'pass' };
+    const dw = distanceWeek(ctx);
+    const normal = dw?.week.runs ?? (program(ctx).id === 'walk' ? runsPerWeekOf(ctx.profile) : program(ctx).perWeek);
+    const target = isMinWeek(ctx.profile, ctx.now) ? Math.min(2, normal) : normal;
+    // Krav 5: in a distance programme the week is done when its sessions are – an extra easy run never stands in for the long run.
+    if (dw) return { done: Math.max(0, target - dw.left.length), target, unit: 'pass' };
+    return { done: thisWeek(ctx, 'run').length, target, unit: 'pass' };
   },
 
   programs: PROGRAMS,

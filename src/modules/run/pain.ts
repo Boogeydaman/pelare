@@ -1,9 +1,20 @@
 // Krav 3: pain. A simplified, more careful version of the pain-monitoring model from tendon rehabilitation
 // (Silbernagel 2007 [83]): there pain could reach 5 of 10 with a physiotherapist following up; without
 // follow-up the app uses 3 of 10. The app never makes a diagnosis and names no injuries.
-import type { PainSpot, SessionLog } from '../../core/types';
+import type { CheckIn, PainSpot, Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
 import { RUN_PAIN } from './config';
+
+/**
+ * Krav 2 and 3: illness, pain of 4 or more, or pain the same or worse the morning after lowers the running
+ * level – once a week at most. Returns the profile with the drop, or null when nothing changes.
+ */
+export function withDrop(p: Profile, c: CheckIn): Profile | null {
+  if (c.feeling !== 'sjuk' && (c.pain?.level ?? 0) < 4 && c.painTrend !== 'lika' && c.painTrend !== 'varre') return null;
+  const weekAgo = new Date(new Date(`${c.date}T12:00:00`).getTime() - 7 * 864e5).toISOString();
+  if ((p.runDrops ?? []).some((d) => d >= weekAgo)) return null;
+  return { ...p, runDrops: [...(p.runDrops ?? []), new Date(`${c.date}T12:00:00`).toISOString()] };
+}
 
 export const PAIN_SPOTS: { value: PainSpot; label: string }[] = [
   { value: 'fot', label: 'Fot' }, { value: 'halsena', label: 'Hälsena eller vad' }, { value: 'skenben', label: 'Skenben' }, { value: 'kna', label: 'Knä' },

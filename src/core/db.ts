@@ -2,6 +2,7 @@ import { NATIVE } from './native';
 import Dexie, { type Table } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CheckIn, LogData, LogModule, PlannedSession, Profile, SessionLog, TestResult } from './types';
+import { withDrop } from '../modules/run/pain';
 
 interface KV { key: string; value: unknown }
 
@@ -106,12 +107,9 @@ export const saveTest = (t: TestResult) => db.tests.put(t);
  */
 export async function saveCheckin(c: CheckIn) {
   await db.checkins.put(c);
-  if (c.feeling !== 'sjuk' && (c.pain?.level ?? 0) < 4 && c.painTrend !== 'lika' && c.painTrend !== 'varre') return;
   const p = await getKV<Profile>('profile');
-  if (!p) return;
-  const weekAgo = new Date(new Date(`${c.date}T12:00:00`).getTime() - 7 * 864e5).toISOString();
-  if ((p.runDrops ?? []).some((d) => d >= weekAgo)) return;
-  await saveProfile({ ...p, runDrops: [...(p.runDrops ?? []), new Date(`${c.date}T12:00:00`).toISOString()] });
+  const next = p && withDrop(p, c);
+  if (next) await saveProfile(next);
 }
 
 export async function removeSampleData() {

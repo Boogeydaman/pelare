@@ -51,6 +51,8 @@ export function programProgress(profile: Profile, logs: SessionLog[], now: Date)
   const id = e?.programId as DistanceId;
   if (!e || !(id in DISTANCE)) return { index: 0, repeats: 0 };
   const longs = plannedLongs(id, logs);
+  // Krav 1: the race week comes only when the longest run is at least race / 1.2.
+  const need = Math.ceil(raceMinutes(id, logs) / RUN.race.max);
   let index = e.week0 ?? 0, repeats = 0;
   const all = runs(logs);
   for (let t = weekStart(new Date(e.startedAt)).getTime(); t < weekStart(now).getTime(); t += WEEK) {
@@ -60,8 +62,11 @@ export function programProgress(profile: Profile, logs: SessionLog[], now: Date)
     if (index >= longs.length) break;
     const inWeek = all.filter((l) => new Date(l.startedAt) >= from && new Date(l.startedAt) < to);
     const target = longs[index];
+    const longRuns = inWeek.filter((l) => l.type === 'long' || l.type === 'test');
     const done = target === 'test' ? inWeek.some((l) => l.type === 'test')
-      : inWeek.some((l) => (l.type === 'long' || l.type === 'test') && Math.max(longestRun(l), runMin(l)) >= RUN_WEEK.done * target);
+      : longRuns.some((l) => Math.max(longestRun(l), runMin(l)) >= RUN_WEEK.done * target)
+        // Before the race (the taper week): the longest run in the last 30 days must reach race / 1.2.
+        && (longs[index + 1] !== 'test' || all.some((l) => new Date(l.startedAt) < to && to.getTime() - new Date(l.startedAt).getTime() <= RUN.spikeDays * DAY && longestRun(l) >= need));
     if (done) { index++; repeats = 0; } else repeats++;
   }
   return { index, repeats };
