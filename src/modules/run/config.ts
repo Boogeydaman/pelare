@@ -23,3 +23,6 @@ export const RUN = {
 
 /** Krav 3: pain limits (0–10). Up to `ok` is fine; from `bike` cycling instead; from `none` no running. */
 export const RUN_PAIN = { ok: 3, bike: 4, none: 6, careDays: 14 };
+
+/** Krav 8: walk-run. At most `stepsPerWeek` steps up per 7 days; a step needs effort ≤ maxEffort and pain ≤ maxPain. */
+export const RUN_WALK = { stepsPerWeek: 3, maxEffort: 6, maxPain: 3, backDays: 14 };

@@ -190,7 +190,8 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
       if (lightOnly && hard) blocked = 'lugn dag';
       if (hard && (load.legs ?? 0) >= 0.8 && recentHardLegs) blocked = 'benen behöver 24 timmar mellan tunga ben och hård löpning';
       if (m.id === 'run' && !['walk', 'bike'].includes(s.type) && ranTwoDays) blocked = 'löpning tre dagar i rad';
-      else if (m.id === 'run' && !['walk', 'bike'].includes(s.type) && ranYesterday && (hard || left < daysLeft)) blocked = 'löpning dag efter dag';
+      // Krav 8: walk-run never two days in a row.
+      else if (m.id === 'run' && !['walk', 'bike'].includes(s.type) && ranYesterday && (hard || left < daysLeft || s.type === 'walkrun')) blocked = 'löpning dag efter dag';
 
       const fatigue = (load.legs ?? 0) * body.legs + (load.upper ?? 0) * body.upper;
       const fit = s.minutes <= checkin.minutes ? 0.1 : -0.4;

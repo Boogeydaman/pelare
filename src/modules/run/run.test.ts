@@ -58,7 +58,8 @@ describe('Löpning', () => {
     expect(stage(profile('start'), [])).toBe(0);
     expect(stage(profile('start'), [run(3, 'walkrun', 25, undefined, 2)])).toBe(1);
     expect(stage(profile('start'), [run(3, 'walkrun', 25, undefined, 3)])).toBe(0);
-    const all = Array.from({ length: STAGES.length }, (_, i) => run(i + 1, 'walkrun', 30));
+    // Three a week with a rest day between (krav 8: at most 3 steps per 7 days, none the day after a run).
+    const all = Array.from({ length: STAGES.length }, (_, i) => run(55 - (Math.floor(i / 3) * 7 + [0, 2, 4][i % 3]), 'walkrun', 30));
     expect(stage(profile('start'), all)).toBe('done');
   });
 

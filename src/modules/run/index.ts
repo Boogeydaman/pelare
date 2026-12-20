@@ -91,7 +91,7 @@ export const run: TrainingModule = {
     if (n.type === 'walk' || n.type === 'bike') return [n]; // hip rehab: walking only; pain 4–5: cycling instead (krav 3)
     if (n.type === 'painrest') return []; // pain 6+: no running today (krav 3) – the note says why
     const g = guard(ctx.profile, ctx.logs, ctx.now);
-    const short = stage(ctx.profile, ctx.logs) === 'done' ? easy(20, g) : n;
+    const short = stage(ctx.profile, ctx.logs, ctx.recentCheckins) === 'done' ? easy(20, g) : n;
     return n.id === short.id ? [n] : [n, { ...short, id: 'run:easy20' }];
   },
   quickStarts: (ctx) => {
@@ -121,7 +121,7 @@ export const run: TrainingModule = {
     const started = new Date(ctx.profile.enrollments.run?.startedAt ?? ctx.now);
     const week = Math.min(p.weeks, Math.max(1, Math.floor((ctx.now.getTime() - started.getTime()) / (7 * 864e5)) + 1));
     const done = thisWeek(ctx, 'run').length;
-    const st = stage(ctx.profile, ctx.logs);
+    const st = stage(ctx.profile, ctx.logs, ctx.recentCheckins);
     const dw = distanceWeek(ctx);
     if (dw) {
       const plan = DISTANCE[dw.id];
@@ -160,7 +160,7 @@ export const run: TrainingModule = {
     const g = guard(ctx.profile, ctx.logs, ctx.now);
     const share = easyShare(ctx.logs, ctx.now);
     const tests = ctx.tests.filter((t) => t.testId === '5k');
-    const st = stage(ctx.profile, ctx.logs);
+    const st = stage(ctx.profile, ctx.logs, ctx.recentCheckins);
     return [
       st !== 'done'
         ? { id: 'stage', label: 'Gå-spring', value: `${st + 1}`, unit: `av ${STAGES.length}`, change: `${String(STAGES[st].run).replace('.', ',')} min löpning åt gången` }

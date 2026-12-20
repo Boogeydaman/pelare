@@ -1,8 +1,8 @@
 // Running planner. Rules (docs/SPEC.md section 6): running.distribution 80/20 [17], running.intervals [18],
 // running.spike_guard [19] (hard), walk-run progression (H), strength support [20].
 import { weekStart } from '../../core/format';
-import type { PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
-import { RUN } from './config';
+import type { CheckIn, PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
+import { RUN, RUN_WALK } from './config';
 import { painState } from './pain';
 import type { ModuleCtx } from '../types';
 import { isDistanceProgram, isMinWeek, pausedWeeks, rehabPhase, runProgramId, weeksSinceSurgery } from '../common';
@@ -70,12 +70,48 @@ export function longestRun(l: SessionLog): number {
   return l.type === 'strides' ? 20 : l.type === 'walkrun' ? Math.round(l.minutes * 0.3) : 10;
 }
 
-/** Walk-run stage: one step up per walk-run session that did not feel heavy. 'done' after the last stage. */
-export function stage(profile: Profile, logs: SessionLog[]): number | 'done' {
+/**
+ * Walk-run stage (krav 8): one step up per walk-run session that went fine – not heavy, effort at most 6,
+ * pain at most 3 and not worse the morning after – but at most 3 steps per 7 days, and no step for a session
+ * the day after another run: breathing adapts faster than tendons and bone. After two weeks off one step
+ * back; after 30 days, back to a step within the spike guard (krav 1). 'done' after the last stage.
+ */
+export function stage(profile: Profile, logs: SessionLog[], checkins: CheckIn[] = []): number | 'done' {
   if (runProgramId(profile) !== 'start') return 'done';
   const started = new Date(profile.enrollments.run?.startedAt ?? 0);
-  const done = runs(logs).filter((l) => l.type === 'walkrun' && new Date(l.startedAt) >= started && l.feel !== 3).length;
-  return done >= STAGES.length ? 'done' : done;
+  const all = runs(logs).filter((l) => !NOT_RUNNING.includes(l.type)).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  const steps: number[] = [];
+  let st = 0, prev = 0;
+  for (const l of all) {
+    const t = new Date(l.startedAt).getTime();
+    const gap = prev ? t - prev : 0;
+    const dayAfterRun = prev && new Date(prev).toDateString() === new Date(t - DAY).toDateString();
+    prev = t;
+    if (l.type !== 'walkrun' || t < started.getTime()) continue;
+    if (gap >= RUN.spikeDays * DAY) st = stageWithin(st - 1, Math.min(RUN.restart.max, Math.max(RUN.restart.min, STAGES[Math.max(0, st - 1)].run * RUN.restart.share)));
+    else if (gap >= RUN_WALK.backDays * DAY) st = Math.max(0, st - 1);
+    const day = l.startedAt.slice(0, 10);
+    const next = new Date(t + DAY).toISOString().slice(0, 10);
+    const worse = checkins.some((c) => (c.date === next || c.date === day) && (c.painTrend === 'lika' || c.painTrend === 'varre'));
+    const ok = l.feel !== 3 && (l.effort ?? 0) <= RUN_WALK.maxEffort && (l.pain ?? 0) <= RUN_WALK.maxPain && !worse && !dayAfterRun
+      && steps.filter((x) => t - x < 7 * DAY).length < RUN_WALK.stepsPerWeek;
+    if (ok) { st++; steps.push(t); }
+    if (st >= STAGES.length) return 'done';
+  }
+  return st;
+}
+
+/** The highest stage at or below `st` whose longest continuous running fits `maxMin`. */
+function stageWithin(st: number, maxMin: number): number {
+  let k = Math.max(0, Math.min(st, STAGES.length - 1));
+  while (k > 0 && STAGES[k].run > maxMin) k--;
+  return k;
+}
+
+/** Krav 8: walk-run never two days in a row – yesterday's run means a rest day today. */
+export function walkRunRestDay(ctx: ModuleCtx): boolean {
+  const y = new Date(ctx.now.getTime() - DAY).toDateString();
+  return runs(ctx.logs).some((l) => !NOT_RUNNING.includes(l.type) && new Date(l.startedAt).toDateString() === y);
 }
 
 /**
@@ -289,18 +325,18 @@ function withProgramDone(ctx: ModuleCtx, s: PlannedSession): PlannedSession {
 /** The next session for the week: walk-run for beginners, otherwise one interval session, one long run, the rest easy. */
 function nextSession(ctx: ModuleCtx): PlannedSession {
   if (runProgramId(ctx.profile) === 'walk') return walkSession(ctx);
-  const st = stage(ctx.profile, ctx.logs);
-  const lastRun = runs(ctx.logs).reduce((m, l) => Math.max(m, new Date(l.startedAt).getTime()), 0);
+  const st = stage(ctx.profile, ctx.logs, ctx.recentCheckins);
+  const lastRun = runs(ctx.logs).filter((l) => !NOT_RUNNING.includes(l.type)).reduce((m, l) => Math.max(m, new Date(l.startedAt).getTime()), 0);
   const gap = lastRun ? Math.floor((ctx.now.getTime() - lastRun) / DAY) : 0;
   if (st !== 'done') {
-    // After two weeks off, repeat the previous walk-run step (H).
-    const s = gap >= 14 ? Math.max(0, st - 1) : st;
+    // After two weeks off, repeat the previous walk-run step; after 30 days, a step within the spike guard (krav 1, 8).
+    const g = guard(ctx.profile, ctx.logs, ctx.now);
+    const s = gap >= RUN.spikeDays ? stageWithin(st - 1, g.maxMin) : gap >= RUN_WALK.backDays ? Math.max(0, st - 1) : st;
     const p = walkRun(s);
-    if (gap >= 14) return { ...p, reasons: [{ text: `${gap} dagar sedan senaste löppasset – du kör förra steget igen innan du går vidare.` }, ...p.reasons] };
-    // A rest day between walk-run sessions: yesterday's session makes today's a weaker suggestion.
-    const yesterday = lastRun && ctx.now.getTime() - lastRun < 1.5 * DAY && new Date(lastRun).toDateString() !== ctx.now.toDateString();
-    if (yesterday) return { ...p, penalty: 0.35, reasons: [{ text: 'Du sprang i går. Helst en vilodag emellan – men det går bra i dag om det är enda chansen.' }, ...p.reasons] };
-    return p;
+    const out = gap >= RUN_WALK.backDays ? { ...p, reasons: [{ text: `${gap} dagar sedan senaste löppasset – du kör ${s === st - 1 ? 'förra steget' : `steg ${s + 1}`} igen innan du går vidare.` }, ...p.reasons] } : p;
+    // Krav 8: never walk-run two days in a row – the module offers nothing today (see candidates).
+    if (walkRunRestDay(ctx)) return { ...out, penalty: 3, reasons: [{ text: 'Du sprang i går. Gå-spring kräver en vilodag emellan: flåset hänger med fort, men senor och skelett behöver dagen för att hinna anpassa sig.' }, ...out.reasons] };
+    return out;
   }
   if (gap >= RUN.breakDays) {
     const g0 = guard(ctx.profile, ctx.logs, ctx.now);
@@ -501,7 +537,7 @@ function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
     return out;
   }
   if (id === 'start') {
-    const st = stage(ctx.profile, ctx.logs);
+    const st = stage(ctx.profile, ctx.logs, ctx.recentCheckins);
     if (st === 'done') return [];
     // Three walk-run sessions a week, one step each when it feels fine. This week's are left out.
     const doneThisWeek = runs(ctx.logs).filter((l) => l.type === 'walkrun' && new Date(l.startedAt) >= weekStart(ctx.now)).length;
@@ -560,7 +596,7 @@ export function afterProgram(ctx: ModuleCtx): { finished: boolean; soon: boolean
   if (id === 'walk' || id === 'maintain') return none;
   const wk = programWeek(ctx.profile, ctx.now);
   let finished: boolean, soon: boolean;
-  if (id === 'start') { const st = stage(ctx.profile, ctx.logs); finished = st === 'done'; soon = st === 'done' || (st as number) >= STAGES.length - 3; }
+  if (id === 'start') { const st = stage(ctx.profile, ctx.logs, ctx.recentCheckins); finished = st === 'done'; soon = st === 'done' || (st as number) >= STAGES.length - 3; }
   else { const n = id in DISTANCE ? DISTANCE[id as DistanceId].weeks.length : 8; finished = wk >= n; soon = wk >= n - 2; }
   const tested = ctx.tests.some((t) => t.testId === '5k' && ctx.now.getTime() - new Date(t.date).getTime() < 21 * DAY);
   const S = {
@@ -621,7 +657,7 @@ export interface RunSwap { session: PlannedSession; blocked?: string }
  */
 export function weekSwaps(ctx: ModuleCtx, today: PlannedSession): RunSwap[] {
   const id = runProgramId(ctx.profile);
-  if (id === 'walk' || id === 'maintain' || stage(ctx.profile, ctx.logs) !== 'done') return [];
+  if (id === 'walk' || id === 'maintain' || stage(ctx.profile, ctx.logs, ctx.recentCheckins) !== 'done') return [];
   const g = guard(ctx.profile, ctx.logs, ctx.now);
   const out: PlannedSession[] = [];
   const d = distanceWeek(ctx);

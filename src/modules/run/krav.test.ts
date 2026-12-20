@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { guard, next, runLevel, runMin, segStats } from './planner';
+import { STAGES, guard, next, runLevel, runMin, segStats, stage, walkRun, walkRunRestDay } from './planner';
+import { MODULE, MODULE_LIST } from '../registry';
+import { coach } from '../../core/coach';
 import { painState } from './pain';
 
 const DAY = 864e5;
@@ -149,5 +151,46 @@ describe('Krav 3: smärta', () => {
     const recent = [13, 9, 5, 2].map((d) => ({ date: day(d), feeling: 'okej' as const, minutes: 45, place: 'gym' as const, pain: { spot: 'skenben' as const, level: 2 } }));
     expect(painState(withCheckin({ pain: { spot: 'skenben', level: 2 } }, base, recent)).seeCare).toMatch(/fysioterapeut/);
     expect(painState(withCheckin({ pain: { spot: 'skenben', level: 1 } }, base, recent)).seeCare).toBeUndefined();
+  });
+});
+
+describe('Krav 8: gå-spring med tak per vecka och vilodag', () => {
+  const p = profile('start', { enrollments: { run: { programId: 'start', startedAt: '2026-01-01' } } } as Partial<Profile>);
+  const at = (iso: string, extra: Partial<SessionLog> = {}): SessionLog => ({ id: iso, module: 'run', type: 'walkrun', title: 'Gå-spring', startedAt: iso, minutes: 30, feel: 2, data: { kind: 'run', segmentsDone: 9, runMin: 12, longestRun: 3 }, ...extra });
+
+  it('fem gå-spring-pass i veckan ger högst 3 steg per 7 dygn', () => {
+    // Every day for three weeks (the rule against back-to-back days aside: logged anyway).
+    const logs = Array.from({ length: 21 }, (_, d) => at(new Date(Date.UTC(2026, 1, 2 + d, 17)).toISOString()));
+    expect(stage(p, logs)).toBeLessThanOrEqual(9);
+    // Mon, Wed, Fri, Sat, Sun: no step the day after a run, max 3 a week.
+    const five = [0, 2, 4, 5, 6, 7, 9, 11, 12, 13].map((d) => at(new Date(Date.UTC(2026, 1, 2 + d, 17)).toISOString()));
+    expect(stage(p, five)).toBeLessThanOrEqual(6);
+  });
+
+  it('inget steg upp vid ansträngning över 6, smärta över 3 eller värre nästa morgon', () => {
+    expect(stage(p, [at('2026-02-02T17:00:00Z', { effort: 7 })])).toBe(0);
+    expect(stage(p, [at('2026-02-02T17:00:00Z', { pain: 4 })])).toBe(0);
+    expect(stage(p, [at('2026-02-02T17:00:00Z')], [{ date: '2026-02-03', feeling: 'okej', minutes: 45, place: 'gym', painTrend: 'varre' }])).toBe(0);
+    expect(stage(p, [at('2026-02-02T17:00:00Z', { effort: 6, pain: 3 })])).toBe(1);
+  });
+
+  it('inget föreslaget gå-spring-pass ligger dagen efter ett löppass', () => {
+    const logs = [at('2026-02-02T17:00:00Z')];
+    const c = ctx(p, logs, new Date('2026-02-03T17:00:00Z'));
+    expect(walkRunRestDay(c)).toBe(true);
+    const today = coach(c, MODULE_LIST);
+    expect([today.primary, ...today.alternatives].some((s) => s.type === 'walkrun')).toBe(false);
+    expect(MODULE.run.candidates(ctx(p, logs, new Date('2026-02-04T17:00:00Z')))[0].type).toBe('walkrun');
+  });
+
+  it('löpminuter per vecka: högst 30 % mer än två veckor tidigare över 60 min, annars högst 15 min mer per vecka', () => {
+    const per = STAGES.map((_, i) => { const w = walkRun(i); return w.content.kind === 'run' ? segStats(w.content.segments).runMin : 0; });
+    const weeks: number[] = [];
+    for (let i = 0; i < per.length; i += 3) weeks.push(per.slice(i, i + 3).reduce((a, b) => a + b, 0));
+    for (let w = 2; w < weeks.length; w++) {
+      const before = weeks[w - 2];
+      if (before > 60) expect(weeks[w], `vecka ${w + 1}`).toBeLessThanOrEqual(before * 1.3);
+      else expect(weeks[w] - before, `vecka ${w + 1}`).toBeLessThanOrEqual(30);
+    }
   });
 });
