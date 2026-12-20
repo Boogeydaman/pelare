@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Feel, Profile, SessionLog } from '../../core/types';
 import type { ModuleCtx } from '../types';
-import { DISTANCE, STAGES, weekSwaps, afterProgram, ahead, entryWeek, startForWeek, programWeek, distanceWeek, easyShare, guard, next, stage, type DistanceId } from './planner';
+import { DISTANCE, STAGES, weekSwaps, afterProgram, ahead, entryWeek, startForWeek, programWeek, distanceWeek, easyShare, guard, next, segStats, stage, type DistanceId } from './planner';
 
 const NOW = new Date('2026-11-20T17:00:00');
 const ago = (d: number) => new Date(NOW.getTime() - d * 864e5).toISOString();
@@ -23,16 +23,17 @@ describe('Löpning', () => {
     const logs = [run(2, 'intervals', 25), run(4, 'easy', 25), run(9, 'easy', 25), run(11, 'easy', 25), run(16, 'easy', 25)];
     const s = next(ctx('5k', logs));
     expect(s.type).toBe('long');
-    expect(s.minutes).toBe(27); // 10 % longer than the longest, 25 → 27, walk included
-    // Each week's long run becomes the next one's base: over six weeks it keeps growing.
-    let all = logs, last = s.minutes;
+    const runOf = (x: typeof s) => (x.content.kind === 'run' ? segStats(x.content.segments).runMin : 0);
+    expect(runOf(s)).toBe(27); // 10 % more running than the longest, 25 → 27 (walking in and out not counted)
+    // Each week's long run becomes the next one's base: over six weeks it keeps growing, up to 40 min of running.
+    let all = logs, last = runOf(s);
     for (let w = 1; w <= 6; w++) {
       all = [...all, run(0, 'long', last)].map((l) => ({ ...l, startedAt: new Date(new Date(l.startedAt).getTime() - 7 * 864e5).toISOString() }));
       all = [...all, run(4, 'easy', 25), run(2, 'intervals', 25)];
       const n = next(ctx('5k', all));
       expect(n.type, `vecka ${w}`).toBe('long');
-      expect(n.minutes, `vecka ${w}`).toBeGreaterThan(last);
-      last = n.minutes;
+      expect(runOf(n), `vecka ${w}`).toBeGreaterThan(Math.min(last, 39));
+      last = runOf(n);
     }
     expect(last).toBeGreaterThanOrEqual(40);
     // Only 25 minutes today: too short to be longer than the usual run – the long run waits.

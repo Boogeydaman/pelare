@@ -6,6 +6,7 @@ import type { ModuleCtx } from '../modules/types';
 import { MODULE_LIST } from '../modules/registry';
 import { coach } from './coach';
 import { planWeek } from './week';
+import { segStats } from '../modules/run/planner';
 
 const DAY = 864e5;
 const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
@@ -19,7 +20,7 @@ function done(s: PlannedSession, at: Date, id: string): SessionLog {
   const c = s.content;
   const data = c.kind === 'strength'
     ? { kind: 'strength' as const, exercises: c.items.map((i) => ({ id: i.id, name: i.name, sets: Array.from({ length: i.sets }, () => ({ kg: i.kg ?? 0, reps: i.reps[0] })), range: i.reps })) }
-    : c.kind === 'run' ? { kind: 'run' as const, distanceKm: Math.round(s.minutes / 6) }
+    : c.kind === 'run' ? { kind: 'run' as const, distanceKm: Math.round(s.minutes / 6), segmentsDone: c.segments.length, ...segStats(c.segments) }
       : c.kind === 'mobility' ? { kind: 'mobility' as const, holdsDone: c.holds.length }
         : c.kind === 'circuit' ? { kind: 'circuit' as const, done: c.items.length, total: c.items.length } : undefined;
   return { id, module: s.module === 'rest' ? 'other' : s.module, type: s.type, title: s.title, startedAt: at.toISOString(), minutes: s.minutes, data, feel: 2 } as SessionLog;

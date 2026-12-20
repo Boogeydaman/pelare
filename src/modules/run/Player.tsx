@@ -11,6 +11,7 @@ import type { PlayerProps } from '../types';
 import { fmtKm, fmtPace, useGps, type GpsStatus } from './gps';
 import { useCtx } from '../../core/ctx';
 import { fmtPaceS, paceZones, zonePosition, type Zone } from './pace';
+import { segStats } from './planner';
 
 const EFFORT_TEXT: Record<RunSegment['effort'], string> = {
   'hårt': 'Hårt – ungefär 8 av 10', 'gå': 'Gå', 'vila': 'Lugnt, återhämta dig', 'lugnt': 'Pratbart tempo',
@@ -71,11 +72,12 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     const distanceKm = gps.meters >= 50 ? Math.round(gps.meters / 10) / 100 : undefined;
     const st = stats.current;
     const zoneSec = st.green + st.fast + st.slow;
-    onFinish({ kind: 'run', segmentsDone: done, ...(distanceKm ? { distanceKm } : {}),
+    // Krav 1: running minutes and the longest continuous easy running, from the segments done.
+    onFinish({ kind: 'run', segmentsDone: done, ...segStats(segments.slice(0, done)), ...(distanceKm ? { distanceKm } : {}),
       ...(zoneSec >= 60 ? { zone: { green: Math.round(st.green), fast: Math.round(st.fast), slow: Math.round(st.slow) } } : {}),
       ...(st.splits.length ? { splits: st.splits.map(Math.round) } : {}),
       ...(st.intervals.length ? { intervals: st.intervals.map((x) => ({ seconds: Math.round(x.seconds), meters: Math.round(x.meters) })) } : {}) });
-  }, [key, statsKey, gps, onFinish]);
+  }, [key, statsKey, gps, onFinish, segments]);
 
   // Segment changes: vibrate, and finish at the end.
   const lastIdx = useRef(i);

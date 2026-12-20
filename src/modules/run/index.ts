@@ -4,6 +4,7 @@ import type { LibraryItem, Metric, ProgramOption, SessionLog } from '../../core/
 import { Field, NumberInput, QuickLog, parseNum } from '../../shared/ui/fields';
 import { fmt1, isMinWeek, rehabCautious, runsPerWeekOf, thisWeek, weeklySeries } from '../common';
 import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from './planner';
+import { RunLevelSetting } from './level';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
@@ -20,7 +21,7 @@ const PROGRAMS: ProgramOption[] = [
   { id: '20k', name: 'Dina första 20 km', weeks: 12, perWeek: 4,
     description: 'För dig som springer 10 km bekvämt. Fyra pass i veckan med ett långpass som växer från 60 minuter till knappt två timmar, med lättare veckor emellan. Vecka 12 springer du 20 km.' },
   { id: '5k', name: 'Snabbare 5 km', weeks: 8, perWeek: 3, description: 'För dig som redan springer 5 km. Tre pass i veckan: ett lugnt, ett med intervaller och ett långpass.' },
-  { id: 'maintain', name: 'Underhåll', weeks: 4, perWeek: 2, description: 'Två lugna pass i veckan för att behålla formen.' },
+  { id: 'maintain', name: 'Underhåll', weeks: 4, perWeek: 2, description: 'Två pass i veckan: en lugn runda med den längd du väljer och ett pass med lite fart – stegringar, 4 × 2 min eller tempo.' },
   { id: 'walk', name: 'Promenad och cykel', weeks: 26, perWeek: 4, description: 'Efter en höftoperation: promenader som blir längre vecka för vecka, eller motionscykel. Löpning först efter klartecken från din kirurg.' },
 ];
 
@@ -63,7 +64,7 @@ const RUN_WHY: Record<string, string> = {
   start: 'Hjärta och lungor anpassar sig på några veckor, men senor, skelett och leder behöver längre tid. Därför ökar löpningen i små steg, och tre pass i veckan med vilodag emellan ger kroppen tid att bygga upp sig. Kändes ett pass tungt får du köra samma steg igen.',
   '5k': 'Ungefär 80 % lugnt och 20 % hårt ger bäst resultat för de flesta löpare. Intervallerna gör dig snabbare, långpasset bygger uthålligheten som gör att du orkar hålla farten hela vägen, och det lugna passet ger mängd utan att slita. Det hårda passet ligger aldrig dagen efter ett annat löppass.',
   distance: 'Långpasset växer med ungefär 10 % i veckan och är veckans viktigaste pass för distansen. Ett kvalitetspass – stegringar, tempo eller intervaller – höjer farten, och resten är lugnt så att du återhämtar dig. Var fjärde vecka är lättare så att kroppen hinner ta upp träningen, och sista veckan springer du distansen.',
-  maintain: 'Två lugna pass i veckan räcker för att behålla det mesta av formen. Vill du bli snabbare igen: byt till Snabbare 5 km.',
+  maintain: 'Två pass i veckan behåller det mesta av formen – om ett av dem har lite fart. Konditionen håller när passen blir kortare men farten finns kvar, inte när farten försvinner [82]. Vill du bli snabbare igen: byt till Snabbare 5 km.',
   walk: 'Promenader och cykel bygger kondition utan stötar mot den nya höften. Längden ökar vecka för vecka; löpning först efter klartecken från din kirurg.',
 };
 const aboutTitle = (t: string) => {
@@ -138,7 +139,7 @@ export const run: TrainingModule = {
       return { program: p, week: p.weeks, label: 'Programmet är klart',
         thisWeek: [{ title: 'Lugnt', done: done > 0 }, { title: 'Lugnt', done: done > 1 }], milestones: [{ label: 'Klart', done: true }], after: afterProgram(ctx) };
     }
-    const titles = p.id === 'start' ? ['Gå-spring', 'Gå-spring', 'Gå-spring'] : p.id === 'maintain' ? ['Lugnt', 'Lugnt'] : ['Lugnt', 'Intervaller', 'Långpass'];
+    const titles = p.id === 'start' ? ['Gå-spring', 'Gå-spring', 'Gå-spring'] : p.id === 'maintain' ? ['Lugnt', 'Med fart'] : ['Lugnt', 'Intervaller', 'Långpass'];
     return {
       program: p, week, label: afterProgram(ctx).finished ? 'Programmet är klart' : p.id === 'start' && st !== 'done' ? `Steg ${st + 1} av ${STAGES.length}` : `Vecka ${week} av ${p.weeks}`,
       thisWeek: titles.map((title, i) => ({ title, done: i < done, about: aboutTitle(title) })),
@@ -191,6 +192,7 @@ export const run: TrainingModule = {
   load: (l) => { const hard = HARD_TYPES.includes(l.type) && !(l.type === 'long' && l.minutes < LONG_HARD_MIN); return { legs: hard ? 0.8 : 0.4, hard }; },
 
   Player: RunPlayer,
+  ProgramExtra: RunLevelSetting,
   ProgressExtra: RunStats,
   LogForm,
   records(prev, log) {

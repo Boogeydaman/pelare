@@ -67,5 +67,11 @@ EXTRA.push(
   { id: 80, year: 2016, level: 'A', cite: 'Balsalobre-Fernández m.fl. Effects of strength training on running economy in highly trained runners: a systematic review with meta-analysis of controlled trials. J Strength Cond Res. 2016;30(8):2361–2368 (styrka och hopp 2–3 gånger i veckan i 8–12 veckor).', url: 'https://pubmed.ncbi.nlm.nih.gov/26694507/' },
   { id: 81, year: 2025, level: 'D', cite: 'Tränare i hybridbodybuilding: passmall med hopp, explosiva lyft, styrka, muskler, rotation och kondition (YouTube, transkript från användaren).' },
 );
+// 82–84: kravspec för löpdelen (2026-12-20).
+EXTRA.push(
+  { id: 82, year: 1985, level: 'C', cite: 'Hickson m.fl. Reduced training intensities and loss of aerobic power, endurance, and cardiac growth. J Appl Physiol. 1985;58(2):492–499 – och Hickson m.fl. 1982, kortare pass med samma fart (J Appl Physiol 53(1):225–229). Små träningsstudier: konditionen höll när passen kortades men farten fanns kvar.' },
+  { id: 83, year: 2007, level: 'B', cite: 'Silbernagel m.fl. Continued sports activity, using a pain-monitoring model, during rehabilitation in patients with Achilles tendinopathy: a randomized controlled study. Am J Sports Med. 2007;35(6):897–906. Appen använder en förenklad och försiktigare version (3 av 10 i stället för 5).' },
+  { id: 84, year: 2024, level: 'H', cite: 'Belastning som ansträngning (1–10) × minuter (session-RPE) – etablerad metod för att mäta träningsbelastning.' },
+);
 export const SOURCES: Source[] = [...SPEC_SOURCES, ...EXTRA];
 export const SOURCE: Record<number, Source> = Object.fromEntries(SOURCES.map((s) => [s.id, s]));

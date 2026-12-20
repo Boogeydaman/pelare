@@ -50,6 +50,10 @@ export interface Profile {
   deload?: { week?: string; declined?: string; last?: string };
   /** Explosivstart – a few minutes of jumps first in every gym session. On unless set to false. */
   explosive?: boolean;
+  /** Running (krav 2): times the running level dropped – illness, pain or lowered by you. Each drop lowers it 20 %. */
+  runDrops?: string[];
+  /** Running, Underhåll (krav 2): the easy run's length in minutes (20–60). */
+  runEasyMin?: number;
   createdAt: string;
 }
 
@@ -82,7 +86,10 @@ export interface HipRehab {
   read?: string[]; // lessons read in the rehab course
 }
 
-export interface CheckIn { date: string; feeling: Feeling; minutes: number; place: Where; hipPain?: number; swelling?: boolean }
+/** Krav 3 (running): where it hurts. */
+export type PainSpot = 'fot' | 'halsena' | 'skenben' | 'kna' | 'hoft' | 'baksida' | 'rygg' | 'annat';
+export interface Pain { spot: PainSpot; level: number }
+export interface CheckIn { date: string; feeling: Feeling; minutes: number; place: Where; hipPain?: number; swelling?: boolean; pain?: Pain; /** Krav 3: the morning after a run that hurt. */ painTrend?: 'battre' | 'lika' | 'varre' }
 /** Krav 9: the weekly check-in – days with enough protein (0–7) and sleep. Body weight is a test (bodyweight). */
 export interface WeeklyCheck { week: string; at: string; protein?: number; sleep?: 'bra' | 'okej' | 'dålig'; skipped?: boolean }
 
@@ -147,7 +154,7 @@ export interface ExerciseResult {
 
 export type LogData =
   | { kind: 'strength'; exercises: ExerciseResult[]; primer?: PrimerLog }
-  | { kind: 'run'; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[] } // zone: seconds in/over/under the target pace; splits: seconds per km
+  | { kind: 'run'; runMin?: number; longestRun?: number; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[] } // zone: seconds in/over/under the target pace; splits: seconds per km
   | { kind: 'mobility'; holdsDone: number }
   | { kind: 'circuit'; done: number; total: number }
   | { kind: 'other'; activity: string };

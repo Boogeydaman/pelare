@@ -100,7 +100,19 @@ export const setActive = (a: ActiveSession | null) => (a ? setKV('active', a) : 
 export const saveSession = (s: SessionLog) => db.sessions.put(s);
 export const deleteSession = (id: string) => db.sessions.delete(id);
 export const saveTest = (t: TestResult) => db.tests.put(t);
-export const saveCheckin = (c: CheckIn) => db.checkins.put(c);
+/**
+ * Saves the day's check-in. Illness (and, krav 3, pain of 4 or more) lowers the running level once a week at
+ * most (krav 2): recorded as a drop in the profile, so it does not come back when the check-in is old.
+ */
+export async function saveCheckin(c: CheckIn) {
+  await db.checkins.put(c);
+  if (c.feeling !== 'sjuk' && (c.pain?.level ?? 0) < 4) return;
+  const p = await getKV<Profile>('profile');
+  if (!p) return;
+  const weekAgo = new Date(new Date(`${c.date}T12:00:00`).getTime() - 7 * 864e5).toISOString();
+  if ((p.runDrops ?? []).some((d) => d >= weekAgo)) return;
+  await saveProfile({ ...p, runDrops: [...(p.runDrops ?? []), new Date(`${c.date}T12:00:00`).toISOString()] });
+}
 
 export async function removeSampleData() {
   await db.sessions.filter((s) => !!s.sample).delete();
