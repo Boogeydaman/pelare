@@ -373,14 +373,14 @@ function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
   // This week's long run and intervals, if not done yet, come before next week.
   const week = runs(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
   if (id !== 'maintain') {
-    if (!week.some((l) => l.type === 'long')) longest = Math.min(Math.floor(longest * 1.1), 60);
+    if (!week.some((l) => l.type === 'long')) longest = Math.min(Math.floor(longest * 1.1), LONG_MAX_5K);
     if (!week.some((l) => l.type === 'intervals')) intervalsDone++;
   }
   for (let n = now + 1; n <= weeks; n++) {
     const easyMin = Math.round(Math.min(Math.max(20, longest * 0.7), longest * 1.1));
     if (id === 'maintain') { out.push({ label: weekLabel(n - now, n, weeks), sessions: [`Lugnt ${easyMin} min`, `Lugnt ${easyMin} min`] }); continue; }
     const work = intervalsDone < 4 ? 2 : 4;
-    const next = Math.min(Math.floor(longest * 1.1), 60);
+    const next = Math.min(Math.floor(longest * 1.1), LONG_MAX_5K);
     out.push({ label: weekLabel(n - now, n, weeks), sessions: [`Lugnt ${easyMin} min`, `Intervaller 4 × ${work} min`, `Långpass ${next - 5} min`],
       note: intervalsDone === 4 ? 'Intervallerna blir 4 minuter långa – nu tränas farten på allvar.'
         : n === weeks ? 'Sista veckan: testa gärna 5 km i stället för långpasset (Löpning → Test: 5 km) och se hur mycket snabbare du har blivit.' : undefined });

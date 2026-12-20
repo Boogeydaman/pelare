@@ -133,6 +133,8 @@ describe('Planen framåt', () => {
     expect(w.length).toBe(5); // week 3 now → weeks 4–8
     const longs = w.map((x) => Number(/Långpass (\d+)/.exec(x.sessions[2])![1]));
     longs.forEach((m, k) => { if (k) expect(m + 5).toBeLessThanOrEqual(Math.floor((longs[k - 1] + 5) * 1.1)); });
+    // Same cap as the real long run: 45 min with the walk, 40 min of running – the last weeks stay there.
+    expect(Math.max(...longs)).toBe(40);
     expect(w.some((x) => x.sessions[1].includes('4 × 4'))).toBe(true);
   });
   it('distansprogram: varje kvarvarande vecka med målloppet sist', () => {
