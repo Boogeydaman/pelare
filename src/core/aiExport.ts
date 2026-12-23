@@ -2,6 +2,7 @@
 // (ChatGPT, Claude …) can judge whether the training is set up right: profile and programmes, weekly
 // totals, sets per muscle, every gym set, every run with splits and intervals, tests, day form and the
 // app's own key figures. Markdown tables read well for both people and AI models.
+import { hangText } from '../modules/hang/hang';
 import type { ModuleCtx } from '../modules/types';
 import { MODULE_LIST } from '../modules/registry';
 import { EX, MUSCLE_NAME, MUSCLES, loadUnit, type Muscle } from '../modules/gym/exercises';
@@ -202,6 +203,14 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
       if (l.note) p(`- Anteckning: ${l.note}`);
       p();
     }
+  }
+
+  const hangs = logs.filter((l) => l.hang);
+  if (hangs.length) {
+    p('## Hängövningar (efter passen)');
+    p();
+    for (const l of hangs) p(`- ${d10(l.startedAt)}: ${hangText(l.hang!)}`);
+    p();
   }
 
   // ------------------------------------------------------------ Other sessions, tests, key figures

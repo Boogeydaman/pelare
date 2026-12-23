@@ -1,11 +1,13 @@
 import { Trophy, X } from 'lucide-react';
+import { HangStep } from '../modules/hang/HangStep';
+import { askHang, hangText } from '../modules/hang/hang';
 import { PainFields } from '../modules/run/painui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useCtx } from '../core/ctx';
 import { saveSession, setActive, uid, useActive } from '../core/db';
 import { fmtClock } from '../core/format';
-import type { Feel, LogData, Pain, SessionLog } from '../core/types';
+import type { Feel, HangLog, LogData, Pain, SessionLog } from '../core/types';
 import { MODULE, MODULE_LIST } from '../modules/registry';
 import { ACCENT, Dim, ON, OnButton, useHold } from '../shared/player/parts';
 import { inRehab } from '../rehab/state';
@@ -23,17 +25,29 @@ export function PlayerPage() {
   // During a run the close button also needs a press-and-hold, like the other controls.
   const close = useHold(() => setConfirm(true), active?.plan.module === 'run');
 
-  const finish = useCallback(async (result?: LogData) => {
-    if (!active) return;
-    await setActive({ ...active, result, finishedAt: Date.now() });
-    nav('/pass/klart', { replace: true });
-  }, [active, nav]);
-
   const ctx = useCtx();
   const rehab = inRehab(ctx?.profile, ctx?.now);
+  // The last question of every session: hängövningar. Asked here, in the shared frame, so it comes after
+  // whatever the module's own player ends with (the gym's "Har du extra tid?").
+  const ask = !!ctx && !!active && askHang(ctx.profile, ctx.logs, new Date(), active.plan, rehab);
+  /** end: closed early from the header – saved as it is, without the question. */
+  const finish = useCallback(async (result?: LogData, end = false) => {
+    if (!active) return;
+    // Already finished (closed during the hangs): keep the result and the time.
+    if (!active.finishedAt) await setActive({ ...active, result, finishedAt: Date.now() });
+    if (end || active.finishedAt || !ask) nav('/pass/klart', { replace: true });
+  }, [active, ask, nav]);
+  const hung = async (hang: HangLog | null) => {
+    if (!active) return;
+    if (hang) await setActive({ ...active, hang });
+    nav('/pass/klart', { replace: true });
+  };
   if (active === undefined) return null;
   if (active === null) return <Navigate to="/idag" replace />;
   const { plan } = active;
+  if (active.finishedAt && !ctx) return null;
+  const hanging = !!active.finishedAt;
+  if (hanging && !ask) return <Navigate to="/pass/klart" replace />;
   const Body = plan.module === 'rest' ? null : MODULE[plan.module].Player;
 
   return (
@@ -52,7 +66,7 @@ export function PlayerPage() {
           <div className="h-full rounded-full transition-all duration-300" style={{ width: `${progress * 100}%`, background: ACCENT }} />
         </div>
         <main className="flex flex-1 flex-col pt-8">
-          {Body ? <Body plan={plan} storageKey={`${plan.id}:${active.startedAt}`} onProgress={setProgress} onFinish={finish} /> : (
+          {hanging ? <HangStep logs={ctx!.logs} now={ctx!.now} onDone={hung} /> : Body ? <Body plan={plan} storageKey={`${plan.id}:${active.startedAt}`} onProgress={setProgress} onFinish={(r) => void finish(r)} /> : (
             <div className="flex flex-1 flex-col">
               <h1 className="font-serif text-display">Vila</h1>
               <Dim className="mt-4 text-[19px] leading-snug">{plan.content.kind === 'rest' ? plan.content.text : ''}</Dim>
@@ -64,7 +78,7 @@ export function PlayerPage() {
 
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="Avsluta passet?">
         <div className="flex flex-col gap-3 pb-4 text-ink">
-          <Primary onClick={() => { setConfirm(false); finish(); }}>Spara det jag har gjort</Primary>
+          <Primary onClick={() => { setConfirm(false); void finish(undefined, true); }}>Spara det jag har gjort</Primary>
           <button onClick={async () => { await setActive(null); nav(active.from || '/idag', { replace: true }); }}
             className="h-14 rounded-full border border-rule text-[17px] font-medium">Avbryt utan att spara</button>
         </div>
@@ -94,11 +108,12 @@ export function DonePage() {
 
   const log = useMemo<SessionLog | null>(() => {
     if (!active) return null;
-    const { plan, startedAt, finishedAt, result } = active;
+    const { plan, startedAt, finishedAt, result, hang } = active;
     return {
       id: uid(), module: plan.module === 'rest' ? 'other' : plan.module, type: plan.type, title: plan.title,
       startedAt: new Date(startedAt).toISOString(), minutes: Math.max(1, Math.round(((finishedAt ?? Date.now()) - startedAt) / 60000)),
       data: result ?? (plan.module === 'rest' ? { kind: 'other', activity: 'Vila eller promenad' } : undefined), plan,
+      ...(hang ? { hang } : {}),
       ...(ctx?.checkinSet ? { form: ctx.checkin.feeling } : {}),
     };
   }, [active, ctx?.checkinSet, ctx?.checkin.feeling]);
@@ -133,6 +148,7 @@ export function DonePage() {
         <p className="rise mt-3 text-[18px] text-ink2" style={{ animationDelay: '120ms' }}>
           {log.title} · <span className="num">{log.minutes}</span> min
         </p>
+        {log.hang && <p className="rise num mt-1 text-[16px] text-ink2" style={{ animationDelay: '130ms' }}>{hangText(log.hang)}</p>}
         {records.length > 0 && !(log.module === 'run' && log.type !== 'walk') && (
           <div className="rise mt-8 rounded-[24px] px-5 py-4" style={{ background: color(active.plan.module, 0.12), animationDelay: '150ms' }}>
             <div className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: color(active.plan.module) }}><Trophy size={16} aria-hidden="true" /> {records.length === 1 ? 'Nytt rekord' : `${records.length} nya rekord`}</div>

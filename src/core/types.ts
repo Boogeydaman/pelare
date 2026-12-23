@@ -60,6 +60,8 @@ export interface Profile {
   runDrops?: string[];
   /** Running, Underhåll (krav 2): the easy run's length in minutes (20–60). */
   runEasyMin?: number;
+  /** Hängövningar offered as the last question of every session. On unless set to false. */
+  hang?: boolean;
   createdAt: string;
 }
 
@@ -182,7 +184,11 @@ export interface SessionLog {
   effort?: number; // krav 6: how hard the session was, 1–10
   form?: Feeling; // the day form when the session was done
   sample?: boolean; // seeded example data
+  hang?: HangLog; // hängövningar done after the session – not part of its minutes, sets or load
 }
+
+/** held: seconds per hang; light: an easy day; pain: absent = none, lite = 1–3, ont = 4 or more. */
+export interface HangLog { level: number; move: string; sets: number; seconds: number; held: number[]; light?: boolean; pain?: 'lite' | 'ont' }
 
 export interface TestResult {
   id: string; module: ModuleId; testId: string; value: number; unit: string; date: string; sample?: boolean;

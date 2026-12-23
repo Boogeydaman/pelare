@@ -73,5 +73,11 @@ EXTRA.push(
   { id: 83, year: 2007, level: 'B', cite: 'Silbernagel m.fl. Continued sports activity, using a pain-monitoring model, during rehabilitation in patients with Achilles tendinopathy: a randomized controlled study. Am J Sports Med. 2007;35(6):897–906. Appen använder en förenklad och försiktigare version (3 av 10 i stället för 5).' },
   { id: 84, year: 2024, level: 'H', cite: 'Belastning som ansträngning (1–10) × minuter (session-RPE) – etablerad metod för att mäta träningsbelastning.' },
 );
+// 85–87: hängövningar (2026-12-23), checked against PubMed.
+EXTRA.push(
+  { id: 85, year: 2015, level: 'A', cite: 'Bohm, Mersmann, Arampatzis. Human tendon adaptation in response to mechanical loading: systematic review and meta-analysis. Sports Med Open. 2015;1:7. Tung belastning gör senor styvare, oavsett typ av muskelarbete. Författarna rekommenderar mer än 12 veckor.', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4532714/' },
+  { id: 86, year: 2022, level: 'A', cite: 'Lazarczuk m.fl. Mechanical, material and morphological adaptations of healthy lower limb tendons to mechanical loading: systematic review and meta-analysis. Sports Med. 2022;52(10):2405–2429. Gäller benens senor.', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9474511/' },
+  { id: 87, year: 2024, level: 'C', cite: 'Gilmore m.fl. Effects of different loading programs on finger strength in rock climbers. Sports Med Open. 2024;10:125. Applogg från klättrare, inte lottade grupper: lätta häng ofta gav lika mycket greppstyrka som maxhäng, och båda tillsammans mest.', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11576708/' },
+);
 export const SOURCES: Source[] = [...SPEC_SOURCES, ...EXTRA];
 export const SOURCE: Record<number, Source> = Object.fromEntries(SOURCES.map((s) => [s.id, s]));

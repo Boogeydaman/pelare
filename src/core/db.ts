@@ -1,7 +1,7 @@
 import { NATIVE } from './native';
 import Dexie, { type Table } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { CheckIn, LogData, LogModule, PlannedSession, Profile, SessionLog, TestResult } from './types';
+import type { CheckIn, HangLog, LogData, LogModule, PlannedSession, Profile, SessionLog, TestResult } from './types';
 import { withDrop } from '../modules/run/pain';
 
 interface KV { key: string; value: unknown }
@@ -15,7 +15,7 @@ export interface TechniqueVideo { id: string; exercise: string; date: string; bl
 export interface ExerciseImage { id: string; exercise: string; date: string; blob: Blob; size: number }
 
 /** The session that is running right now, so a reload does not lose it. */
-export interface ActiveSession { plan: PlannedSession; startedAt: number; from: string; result?: LogData; finishedAt?: number }
+export interface ActiveSession { plan: PlannedSession; startedAt: number; from: string; result?: LogData; finishedAt?: number; hang?: HangLog }
 
 class PelareDB extends Dexie {
   kv!: Table<KV, string>;

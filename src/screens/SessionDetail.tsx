@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { deleteSession, saveSession, uid, useSession } from '../core/db';
 import { fmtDate } from '../core/format';
+import { hangText } from '../modules/hang/hang';
 import { useStart } from '../core/start';
 import { ResultList } from '../shared/layout/content';
 import { Empty, Page, Section } from '../shared/layout/page';
@@ -32,6 +33,8 @@ export function SessionDetail() {
       {log.note && <p className="mt-4 text-[16px]">{log.note}</p>}
 
       <Section title="Det här gjorde du"><ResultList data={log.data} />{!log.data && <Empty>Inga detaljer loggade.</Empty>}</Section>
+
+      {log.hang && <Section title="Hängövningar efter passet"><p className="num border-t border-rule py-3 text-[16px]">{hangText(log.hang)}</p></Section>}
 
       {replayable && (
         <div className="mt-10"><Secondary onClick={() => start({ ...log.plan!, id: `${log.plan!.id}:again` })}><RotateCcw size={18} /> Kör samma pass igen</Secondary></div>

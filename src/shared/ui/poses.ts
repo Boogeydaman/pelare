@@ -139,6 +139,18 @@ export const ANIMS: Record<string, Anim> = {
     { torso: -90, legs: [[45, 170]], arms: [[-90, -90]], on: ['W', 24] },
     { torso: -86, legs: [[45, 170]], arms: [[140, -50]], on: ['W', 24] },
   ] },
+  dead_hang: { view: 'front', anchor: null, ms: 1800, props: (p) => bar(p.W[1], 60, 60), frames: [
+    { torso: -90, legs: FL, arms: [[-70, -84], [-110, -96]], on: ['W', 6] },
+    { torso: -90, legs: [[87, 93], [93, 87]], arms: [[-71, -84], [-109, -96]], on: ['W', 6] },
+  ] },
+  active_hang: { view: 'front', anchor: null, ms: 1400, props: (p) => bar(p.W[1], 60, 60), frames: [
+    { torso: -90, legs: FL, arms: [[-70, -84], [-110, -96]], on: ['W', 8] },
+    { torso: -90, legs: FL, arms: [[-55, -66], [-125, -114]], on: ['W', 8] },
+  ] },
+  foot_hang: { anchor: 'W', ms: 1600, props: (p) => bar(p.W[1], p.W[0], 34), frames: [
+    { torso: -90, legs: [[40, 125]], arms: [[-90, -90]], feet: [0, 0], on: ['W', 17] },
+    { torso: -90, legs: [[34, 130]], arms: [[-90, -90]], feet: [0, 0], on: ['W', 20] },
+  ] },
   hanging_knee: { anchor: 'W', props: (p) => bar(p.W[1], p.W[0], 34), frames: [
     { torso: -90, legs: [[110, 135]], arms: [[-90, -90]], on: ['W', 12] },
     { torso: -95, legs: [[-15, 80]], arms: [[-90, -90]], on: ['W', 12] },
