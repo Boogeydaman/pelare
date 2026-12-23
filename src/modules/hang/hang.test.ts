@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HangLog, Profile, SessionLog } from '../../core/types';
 import { SOURCE } from '../../core/sources';
 import { ANIMS } from '../../shared/ui/poses';
-import { HANG_LEVELS, HANG_MOVES, HANG_SOURCES, askHang, hangPlan, hangState } from './hang';
+import { HANG_LEVELS, HANG_MOVES, HANG_SOURCES, askHang, hangPlan, hangState, hangText, levelFromTest } from './hang';
 
 const at = (d: number) => new Date(2026, 11, d, 18);
 const hang = (d: number, x: Partial<HangLog> = {}): SessionLog => {
@@ -48,6 +48,14 @@ describe('Hängövningar efter passet', () => {
     const b = [...a, hang(4, { level: 3, light: true, pain: 'ont' })];
     expect(askHang(p, b, at(10), gym, false)).toBe(false);
     expect(askHang(p, b, at(11), gym, false)).toBe(true);
+  });
+  it('testet väljer steget, och ett nytt test ändrar det', () => {
+    expect([0, 9, 10, 19, 20, 39, 40].map(levelFromTest)).toEqual([0, 0, 1, 1, 2, 2, 3]);
+    expect(hangPlan([], at(1), levelFromTest(25))).toMatchObject({ move: 'dead_hang', seconds: 10, light: false });
+    const only = hang(1, { level: 2, held: [], test: 25 });
+    expect(hangState([only], at(3))!.level).toBe(2);
+    expect(hangText(only.hang!)).toBe('Hängtest: 25 s');
+    expect(hangState([hang(1), hang(3, { level: 3, test: 40 })], at(5))!.level).toBe(3);
   });
   it('lite ont stannar på steget, tre veckors uppehåll ger ett steg ner', () => {
     expect(hangState([1, 3, 5].map((d) => hang(d, { level: 2, pain: 'lite' })), at(7))!.level).toBe(2);

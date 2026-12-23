@@ -606,23 +606,6 @@ describe('Krav 8: taggar och ordningen förslagen kommer i', () => {
 });
 
 describe('Krav 9 och 7b: incheckning, nyckeltal och deload på signaler', () => {
-  const W = (daysAgo: number, kg: number) => ({ id: `w${daysAgo}`, module: 'gym' as const, testId: 'bodyweight', value: kg, unit: 'kg', date: ago(24 * daysAgo) });
-  it('vikt som 7-dagarsmedel, förändring per månad och protein i gram', async () => {
-    const { weightMean, weightPerMonth, proteinGrams } = await import('./body');
-    const tests = [W(1, 80), W(2, 81), W(3, 79), W(29, 78), W(30, 78)];
-    expect(weightMean(tests, NOW)).toBe(80);
-    expect(weightPerMonth(tests, NOW)).toBeCloseTo((2 / 78) * 100 * (30 / 28), 1);
-    expect(proteinGrams(80)).toBe(130);
-  });
-  it('kostbesked när vikten stått still i fyra veckor och hälften av basövningarna står still', async () => {
-    const { dietMessage } = await import('./body');
-    const muscle = profile({ goals: { gym: 'muscle', run: '5k', mobility: 'general' } });
-    const stuck = [1, 4, 8, 11].map((d) => log(24 * d, [['bench', 80, [8, 8, 8]], ['squat', 100, [8, 8, 8]]]));
-    const flat = [W(1, 80), W(3, 80), W(29, 80), W(31, 80)];
-    expect(dietMessage(ctx({ profile: muscle, logs: stuck, tests: flat }))).toMatch(/ät lite mer/);
-    expect(dietMessage(ctx({ profile: muscle, logs: stuck, tests: [W(1, 81), W(29, 80)] }))).toBeNull();
-    expect(dietMessage(ctx({ profile: profile(), logs: stuck, tests: flat }))).toBeNull(); // goal stronger
-  });
   it('deload föreslås vid trötthet tre pass i rad, dålig sömn tre veckor och efter tolv veckor – aldrig var sjätte vecka', async () => {
     const { deloadSignal, acceptDeload, declineDeload } = await import('./body');
     const { deloadWeek } = await import('./planner');

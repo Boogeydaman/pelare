@@ -44,12 +44,10 @@ export const HANG_LEVELS: HangLevel[] = [
 export const HANG = { up: 3, gap: 21, stop: 7, held: 0.9 } as const;
 export const HANG_SOURCES = [85, 86, 87];
 
-/** First time: how long you can hang today decides the start – on the careful side, tendons adapt slower than muscles. */
-export const HANG_START: { label: string; level: number }[] = [
-  { label: 'Vet inte, eller under 10 sekunder', level: 0 },
-  { label: '10–30 sekunder', level: 2 },
-  { label: 'Mer än 30 sekunder', level: 3 },
-];
+/** First time: a timed hang decides the start. max: enough to know, no need to hang to failure; tap: seconds from letting go to the tap; recover: rest before the first set. */
+export const HANG_TEST = { max: 40, tap: 2, recover: 60 } as const;
+/** The step from the test: well inside what you managed – tendons adapt slower than muscles. */
+export const levelFromTest = (sec: number): number => (sec >= HANG_TEST.max ? 3 : sec >= 20 ? 2 : sec >= 10 ? 1 : 0);
 
 const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 const daysBetween = (a: string, b: Date) => Math.round((day(b) - day(new Date(a))) / 864e5);
@@ -69,11 +67,13 @@ export function hangState(logs: SessionLog[], now: Date): HangState | null {
     const h = l.hang!;
     away(new Date(l.startedAt));
     s.last = l.startedAt;
+    if (h.test !== undefined) { s.level = levelFromTest(h.test); s.good = 0; missed = 0; }
     if (!h.light) s.lastFull = l.startedAt;
     if (h.pain === 'ont') { s.level = clamp(s.level - 1); s.good = 0; missed = 0; s.careful = true; s.pains++; continue; }
     s.pains = 0;
     if (h.pain === 'lite') { s.good = 0; continue; }
     s.careful = false;
+    if (!h.held.length) continue; // only the test
     if (h.light) continue; // light hangs keep the place, they do not move you up
     if (allHeld(h)) { missed = 0; if (++s.good >= HANG.up) { s.level = clamp(s.level + 1); s.good = 0; } }
     else { s.good = 0; if (++missed >= 2) { s.level = clamp(s.level - 1); missed = 0; } }
@@ -84,9 +84,10 @@ export function hangState(logs: SessionLog[], now: Date): HangState | null {
 
 export interface HangPlan extends HangLevel { level: number; light: boolean; minutes: number; why: string }
 
-/** Today's hangs. Light the day after a full session and after pain, otherwise your step on the ladder. */
-export function hangPlan(logs: SessionLog[], now: Date, start = 0): HangPlan {
-  const s = hangState(logs, now) ?? { level: clamp(start), good: 0, careful: false, pains: 0 } as HangState;
+/** Today's hangs; start = the step from a test just done. Light the day after a full session and after pain, otherwise your step on the ladder. */
+export function hangPlan(logs: SessionLog[], now: Date, start?: number): HangPlan {
+  const saved = start === undefined ? hangState(logs, now) : null;
+  const s: HangState = saved ?? { level: clamp(start ?? 0), good: 0, careful: false, pains: 0 };
   const yesterday = !!s.lastFull && daysBetween(s.lastFull, now) < 2;
   const light = s.careful || (yesterday && s.level > 0);
   const l = HANG_LEVELS[light ? 0 : s.level];
@@ -108,4 +109,4 @@ export function askHang(profile: Profile, logs: SessionLog[], now: Date, session
 }
 
 export const hangName = (h: HangLog) => HANG_MOVES[h.move as HangId]?.name ?? 'Hängövningar';
-export const hangText = (h: HangLog) => `${hangName(h)}: ${h.held.length} × ${h.seconds} s${allHeld(h) ? '' : ` (höll ${h.held.join(', ')} s)`}${h.light ? ' · lätt dag' : ''}${h.pain === 'ont' ? ' · gjorde ont' : h.pain === 'lite' ? ' · lite ont' : ''}`;
+export const hangText = (h: HangLog) => `${h.held.length ? `${hangName(h)}: ${h.held.length} × ${h.seconds} s${allHeld(h) ? '' : ` (höll ${h.held.join(', ')} s)`}` : 'Hängtest'}${h.test !== undefined ? `${h.held.length ? ' · test' : ':'} ${h.test} s` : ''}${h.light ? ' · lätt dag' : ''}${h.pain === 'ont' ? ' · gjorde ont' : h.pain === 'lite' ? ' · lite ont' : ''}`;

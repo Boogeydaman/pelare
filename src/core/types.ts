@@ -98,8 +98,8 @@ export interface HipRehab {
 export type PainSpot = 'fot' | 'halsena' | 'skenben' | 'kna' | 'hoft' | 'baksida' | 'rygg' | 'annat';
 export interface Pain { spot: PainSpot; level: number }
 export interface CheckIn { date: string; feeling: Feeling; minutes: number; place: Where; hipPain?: number; swelling?: boolean; pain?: Pain; /** Krav 3: the morning after a run that hurt. */ painTrend?: 'battre' | 'lika' | 'varre' }
-/** Krav 9: the weekly check-in – days with enough protein (0–7) and sleep. Body weight is a test (bodyweight). */
-export interface WeeklyCheck { week: string; at: string; protein?: number; sleep?: 'bra' | 'okej' | 'dålig'; skipped?: boolean }
+/** Krav 9: the weekly check-in: sleep. */
+export interface WeeklyCheck { week: string; at: string; sleep?: 'bra' | 'okej' | 'dålig'; skipped?: boolean }
 
 // ---------- Plans ----------
 
@@ -187,8 +187,8 @@ export interface SessionLog {
   hang?: HangLog; // hängövningar done after the session – not part of its minutes, sets or load
 }
 
-/** held: seconds per hang; light: an easy day; pain: absent = none, lite = 1–3, ont = 4 or more. */
-export interface HangLog { level: number; move: string; sets: number; seconds: number; held: number[]; light?: boolean; pain?: 'lite' | 'ont' }
+/** held: seconds per hang; light: an easy day; pain: absent = none, lite = 1–3, ont = 4 or more; test: seconds in the timed test hang that set the level. */
+export interface HangLog { level: number; move: string; sets: number; seconds: number; held: number[]; light?: boolean; pain?: 'lite' | 'ont'; test?: number }
 
 export interface TestResult {
   id: string; module: ModuleId; testId: string; value: number; unit: string; date: string; sample?: boolean;

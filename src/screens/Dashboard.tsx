@@ -1,18 +1,14 @@
-// Du – the dashboard: this week's sets per muscle as rings, statistics, body weight and training frequency.
-import { Plus, TrendingDown, TrendingUp } from 'lucide-react';
+// Du – the dashboard: this week's sets per muscle as rings, statistics and training frequency.
 import { useState } from 'react';
 import { useCtx } from '../core/ctx';
-import { saveTest, uid } from '../core/db';
 import { fmtDate, isSameDay, weekStart } from '../core/format';
-import type { SessionLog, TestResult } from '../core/types';
+import type { SessionLog } from '../core/types';
 import { EX, MUSCLES, MUSCLE_NAME, type Muscle } from '../modules/gym/exercises';
 import { coefOf, deloadWeek, muscleTargets, weekVolume } from '../modules/gym/planner';
 import type { ModuleCtx } from '../modules/types';
-import { NumberInput, parseNum } from '../shared/ui/fields';
-import { Kicker, Primary, Segmented, Sheet, color } from '../shared/ui/kit';
+import { Kicker, Segmented, color } from '../shared/ui/kit';
 
 const DAY = 864e5;
-export const WEIGHT = 'bodyweight';
 
 // ---------------------------------------------------------------- Data (tested)
 
@@ -37,8 +33,8 @@ export function muscleWeek(ctx: ModuleCtx) {
   });
 }
 
-/** Statistics for a period: sessions, weigh-ins, muscles trained, exercises done and days trained. */
-export function periodStats(logs: SessionLog[], tests: TestResult[], from: Date, to: Date) {
+/** Statistics for a period: sessions, muscles trained, exercises done and days trained. */
+export function periodStats(logs: SessionLog[], from: Date, to: Date) {
   const inP = (d: string) => { const t = new Date(d).getTime(); return t >= from.getTime() && t <= to.getTime(); };
   const ls = logs.filter((l) => inP(l.startedAt));
   const muscles = new Set<Muscle>();
@@ -50,7 +46,6 @@ export function periodStats(logs: SessionLog[], tests: TestResult[], from: Date,
   }
   return {
     sessions: ls.length,
-    weighIns: tests.filter((t) => t.testId === WEIGHT && inP(t.date)).length,
     muscles: [...muscles],
     exercises,
     days: new Set(ls.map((l) => new Date(l.startedAt).toDateString())).size,
@@ -68,14 +63,6 @@ export function frequency(logs: SessionLog[], now: Date) {
   return { days, trained, count: trained.filter(Boolean).length, since, longestGap: gap };
 }
 
-/** Body weight over time, oldest first, with the change from the first and the previous weigh-in. */
-export function weightTrend(tests: TestResult[]) {
-  const w = tests.filter((t) => t.testId === WEIGHT).sort((a, b) => a.date.localeCompare(b.date));
-  if (!w.length) return null;
-  const cur = w[w.length - 1], first = w[0], prev = w[w.length - 2];
-  return { points: w, current: cur.value, first: first.value, change: Math.round((cur.value - first.value) * 10) / 10, sincePrev: prev ? Math.round((cur.value - prev.value) * 10) / 10 : null };
-}
-
 // ---------------------------------------------------------------- UI
 
 export function Dashboard() {
@@ -84,8 +71,7 @@ export function Dashboard() {
   return (
     <>
       <MuscleRings ctx={ctx} />
-      <StatsWidgets logs={ctx.logs} tests={ctx.tests} now={ctx.now} />
-      <WeightWidget tests={ctx.tests} />
+      <StatsWidgets logs={ctx.logs} now={ctx.now} />
       <Frequency logs={ctx.logs} now={ctx.now} />
     </>
   );
@@ -137,13 +123,13 @@ function MuscleRings({ ctx }: { ctx: ModuleCtx }) {
   );
 }
 
-function StatsWidgets({ logs, tests, now }: { logs: SessionLog[]; tests: TestResult[]; now: Date }) {
+function StatsWidgets({ logs, now }: { logs: SessionLog[]; now: Date }) {
   const [p, setP] = useState<'week' | 'month' | 'all'>('week');
   const from = p === 'week' ? weekStart(now) : p === 'month' ? new Date(now.getTime() - 29 * DAY) : new Date(0);
-  const s = periodStats(logs, tests, from, now);
+  const s = periodStats(logs, from, now);
   const tiles: [string, string | number, string?][] = [
     ['Träningspass', s.sessions], ['Träningsdagar', s.days], ['Övningar', s.exercises],
-    ['Muskelgrupper', s.muscles.length, s.muscles.map((m) => MUSCLE_NAME[m]).join(', ')], ['Invägningar', s.weighIns],
+    ['Muskelgrupper', s.muscles.length, s.muscles.map((m) => MUSCLE_NAME[m]).join(', ')],
   ];
   return (
     <section className="mt-8">
@@ -158,60 +144,6 @@ function StatsWidgets({ logs, tests, now }: { logs: SessionLog[]; tests: TestRes
           </div>
         ))}
       </div>
-    </section>
-  );
-}
-
-function WeightWidget({ tests }: { tests: TestResult[] }) {
-  const [open, setOpen] = useState(false);
-  const [v, setV] = useState('');
-  const t = weightTrend(tests);
-  const n = parseNum(v);
-  const pts = t?.points.slice(-20) ?? [];
-  const lo = Math.min(...pts.map((x) => x.value)), hi = Math.max(...pts.map((x) => x.value));
-  const line = pts.map((x, i) => `${pts.length > 1 ? (i / (pts.length - 1)) * 300 : 150},${hi === lo ? 30 : 54 - ((x.value - lo) / (hi - lo)) * 48}`).join(' ');
-  const fmt = (x: number) => String(x).replace('.', ',');
-  const Arrow = t && t.change < 0 ? TrendingDown : TrendingUp;
-  return (
-    <section className="mt-8 rounded-[24px] bg-raised px-5 py-5">
-      <div className="flex items-baseline justify-between">
-        <Kicker>Kroppsvikt</Kicker>
-        <button onClick={() => setOpen(true)} className="flex min-h-[36px] items-center gap-1 text-[14px] font-medium underline underline-offset-4"><Plus size={15} aria-hidden="true" /> Väg in</button>
-      </div>
-      {t ? (
-        <>
-          <div className="mt-2 flex items-end justify-between gap-4">
-            <div>
-              <div className="num font-serif text-[48px] leading-none">{fmt(t.current)}<span className="ml-1 font-sans text-[16px] text-ink2">kg</span></div>
-              <div className="mt-1 text-[13px] text-ink2">Först {fmt(t.first)} kg · {fmtDate(t.points[0].date)}</div>
-            </div>
-            {t.points.length > 1 && (
-              <div className="flex items-center gap-1.5 text-[15px] font-semibold" style={{ color: t.change === 0 ? 'rgb(var(--ink2))' : color(t.change < 0 ? 'mobility' : 'gym') }}>
-                {t.change !== 0 && <Arrow size={18} aria-hidden="true" />}{t.change > 0 ? '+' : ''}{fmt(t.change)} kg
-              </div>
-            )}
-          </div>
-          {pts.length > 1 && (
-            <svg viewBox="0 0 300 60" preserveAspectRatio="none" className="mt-4 h-[60px] w-full overflow-visible" role="img" aria-label={`Vikt: ${pts.map((x) => fmt(x.value)).join(', ')} kg`}>
-              <polyline points={line} fill="none" stroke="rgb(var(--ink))" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            </svg>
-          )}
-          {t.sincePrev !== null && <p className="mt-2 text-[13px] text-ink2">{t.sincePrev === 0 ? 'Samma som förra invägningen.' : `${t.sincePrev > 0 ? '+' : ''}${fmt(t.sincePrev)} kg sedan förra invägningen.`} Väg dig gärna samma tid på dagen – vikten svänger ett par kilo över dygnet.</p>}
-        </>
-      ) : <p className="mt-2 text-[15px] text-ink2">Väg in dig så ser du hur vikten utvecklas över tid.</p>}
-      <Sheet open={open} onClose={() => setOpen(false)} title="Väg in">
-        <div className="flex flex-col gap-4 pb-4">
-          <label className="flex items-center justify-between gap-4">
-            <span className="text-[17px]">Kroppsvikt</span>
-            <NumberInput value={v} onChange={setV} unit="kg" decimal ariaLabel="Kroppsvikt i kilo" />
-          </label>
-          <Primary disabled={n === undefined || n < 25 || n > 300} onClick={async () => {
-            if (n === undefined) return;
-            await saveTest({ id: uid(), module: 'gym', testId: WEIGHT, value: Math.round(n * 10) / 10, unit: 'kg', date: new Date().toISOString() });
-            setV(''); setOpen(false);
-          }}>Spara</Primary>
-        </div>
-      </Sheet>
     </section>
   );
 }

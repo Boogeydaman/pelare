@@ -15,11 +15,12 @@ describe('Export för AI-analys', () => {
         data: { kind: 'run', distanceKm: 6.2, splits: [330, 320, 300], intervals: [{ seconds: 240, meters: 900 }], zone: { green: 600, fast: 60, slow: 30 } } },
     ];
     const tests = [{ id: 'w', module: 'gym' as const, testId: 'bodyweight', value: 80, unit: 'kg', date: '2026-12-17T08:00:00' }];
-    const weekly = [{ week: '2026-12-14', at: '2026-12-17T08:00:00', protein: 5, sleep: 'okej' as const }];
+    const weekly = [{ week: '2026-12-14', at: '2026-12-17T08:00:00', sleep: 'okej' as const }];
     const text = buildAiExport({ profile, logs, tests, weekly, now: new Date('2026-12-18T12:00:00'), checkin: { date: '2026-12-18', feeling: 'okej', minutes: 60, place: 'gym' } },
       [{ date: '2026-12-16', feeling: 'pigg', minutes: 60, place: 'gym' }], 4);
-    for (const s of ['## Profil och program', '## Vecka för vecka', '## Set per muskel och vecka', '## Utveckling per övning', '## Gympass i detalj', '## Löppass i detalj', 'Bänkpress', '60×8, 60×7', 'km 1 5:30', '900 m', 'kg – en hantel', 'kg totalt, med stången', 'pigg 1', '1:a 3, sista 1', '30 s, 120 s till nästa', 'Kroppsvikt, medel senaste 7 dagarna: 80 kg', '2026-12-14: 5 dagar, sömn okej'])
+    for (const s of ['## Profil och program', '## Vecka för vecka', '## Set per muskel och vecka', '## Utveckling per övning', '## Gympass i detalj', '## Löppass i detalj', 'Bänkpress', '60×8, 60×7', 'km 1 5:30', '900 m', 'kg – en hantel', 'kg totalt, med stången', 'pigg 1', '1:a 3, sista 1', '30 s, 120 s till nästa', '2026-12-14: okej'])
       expect(text, s).toContain(s);
+    expect(text).not.toMatch(/protein|bodyweight|Kroppsvikt, medel/i);
     expect(text).toMatch(/1RM först → senast/);
     expect(text).toMatch(/\+8 %/); // 60×8 → 65×8 estimated 1RM
   });

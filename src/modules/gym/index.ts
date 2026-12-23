@@ -10,12 +10,12 @@ import { PROGRAMS, PROGRAM_BY_ID } from './programs';
 import { abcMode, bodyPartFatigue, build, gymRestUntil, muscleList, muscleTargets, nextTemplate, programOf, weekVolume } from './planner';
 import { HOWTO } from './howto';
 import { GymDiary, GymProgramExtra, GymSplitNotice } from './diary';
-import { DeloadCard, DietCard } from './checkin';
-import { jumpSeries, keyLifts, maxTrend, weightPerMonth } from './body';
+import { DeloadCard } from './checkin';
+import { jumpSeries, keyLifts, maxTrend } from './body';
 import { DRILLS, type Drill } from './primer';
 
 function GymNotice() {
-  return createElement('div', null, createElement(GymSplitNotice), createElement(DeloadCard), createElement(DietCard));
+  return createElement('div', null, createElement(GymSplitNotice), createElement(DeloadCard));
 }
 import { coreSession, nextAbWorkout } from './core';
 import { AB_WORKOUTS, abSession } from './abs';
@@ -146,9 +146,6 @@ export const gym: TrainingModule = {
       id, label: `${EX[id].name}, beräknat max`, value: fmt1(s[s.length - 1]), unit: 'kg', series: s,
       change: s.length > 1 && Math.abs(s[s.length - 1] - s[0]) >= 0.5 ? `${s[s.length - 1] >= s[0] ? '+' : ''}${fmt1(s[s.length - 1] - s[0])} kg sedan start` : undefined,
     }));
-    const wpm = weightPerMonth(ctx.tests, ctx.now);
-    const body: Metric[] = wpm === null ? [] : [{ id: 'weight_trend', label: 'Vikt, förändring per månad (7-dagarsmedel)', value: `${wpm >= 0 ? '+' : ''}${fmt1(wpm)}`, unit: '%',
-      change: ctx.profile.goals.gym === 'muscle' ? 'För att bygga muskler: +0,5–1 % i månaden' : undefined }];
     // The explosive start's test: the standing broad jump, best of three, about once a month.
     const jumps = jumpSeries(ctx.tests);
     const jd = jumps.length > 1 ? jumps[jumps.length - 1].value - jumps[0].value : 0;
@@ -161,7 +158,6 @@ export const gym: TrainingModule = {
     const sets = weeklySeries(logs, ctx.now, 6, (l) => (l.data?.kind === 'strength' ? l.data.exercises.reduce((a, e) => a + e.sets.length, 0) : 0));
     return [
       ...lifts,
-      ...body,
       ...jump,
       { id: 'volume', label: 'Muskler i målet, senaste 7 dagarna', value: `${atGoal}`, unit: `av ${withT.length}`,
         bars: withT.map((m) => ({ label: MUSCLE_NAME[m], value: Math.round(v[m] * 2) / 2, target: T.per[m]!.goal })) },

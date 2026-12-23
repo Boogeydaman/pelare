@@ -7,7 +7,7 @@ import type { ModuleCtx } from '../modules/types';
 import { MODULE_LIST } from '../modules/registry';
 import { EX, MUSCLE_NAME, MUSCLES, loadUnit, type Muscle } from '../modules/gym/exercises';
 import { muscleTargets, volume } from '../modules/gym/planner';
-import { jumpSeries, weightMean, weightPerMonth } from '../modules/gym/body';
+import { jumpSeries } from '../modules/gym/body';
 import { DRILLS } from '../modules/gym/primer';
 import { gymDaysOf, isMinWeek, weekKey } from '../modules/common';
 import { km, runs } from '../modules/run/planner';
@@ -82,11 +82,9 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
   const T = muscleTargets(ctx);
   p(`- Mål per muskel, hårda set på 7 dagar (minst–sikta på; sammansatta övningar räknas med koefficient): ${(Object.entries(T.per) as [Muscle, { min: number; goal: number }][]).map(([m, t]) => `${MUSCLE_NAME[m].toLowerCase()} ${t.min}–${t.goal}`).join(', ')}${T.note ? `. ${T.note}` : ''}`);
   if (profile.musclePriority && Object.keys(profile.musclePriority).length) p(`- Prioritet: ${Object.entries(profile.musclePriority).map(([m, v]) => `${MUSCLE_NAME[m as Muscle]?.toLowerCase() ?? m} ${v}`).join(', ')}`);
-  // Krav 9 and 7b: body weight, the weekly check-ins and the last deload.
-  const wm = weightMean(ctx.tests, ctx.now), wpm = weightPerMonth(ctx.tests, ctx.now);
-  if (wm !== null) p(`- Kroppsvikt, medel senaste 7 dagarna: ${num(Math.round(wm * 10) / 10)} kg${wpm !== null ? ` (${wpm >= 0 ? '+' : ''}${num(Math.round(wpm * 10) / 10)} % per månad)` : ''}`);
-  const wk = (ctx.weekly ?? []).filter((w) => !w.skipped).slice(0, 8);
-  if (wk.length) p(`- Veckoincheckningar (nyast först; dagar med minst 1,6 g protein per kilo, sömn): ${wk.map((w) => `${w.week}: ${w.protein ?? '–'} dagar, sömn ${w.sleep ?? '–'}`).join('; ')}`);
+  // Krav 9 and 7b: the weekly check-ins and the last deload.
+  const wk = (ctx.weekly ?? []).filter((w) => !w.skipped && w.sleep).slice(0, 8);
+  if (wk.length) p(`- Sömn per vecka (nyast först): ${wk.map((w) => `${w.week}: ${w.sleep}`).join('; ')}`);
   if (profile.deload?.last) p(`- Senaste deload: ${d10(profile.deload.last)}`);
   // The explosive start and its test.
   p(`- Explosivstart (hopp med full kraft först i gympassen): ${profile.explosive === false ? 'avstängd' : 'på'}`);
@@ -221,7 +219,7 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
     for (const l of other) p(`- ${d10(l.startedAt)}: ${l.title} (${l.minutes} min)${l.data?.kind === 'other' ? ` – ${l.data.activity}` : ''}${l.replaces ? ` – ersatte ${l.replaces}` : ''}`);
     p();
   }
-  const tests = ctx.tests.filter((t) => !t.sample);
+  const tests = ctx.tests.filter((t) => !t.sample && t.testId !== 'bodyweight');
   if (tests.length) {
     p('## Tester (hela historiken)');
     p();

@@ -58,10 +58,6 @@ export const COACH_DIVISOR = 6;
 
 /** Krav 7: deload signals (startvärden). */
 export const DELOAD = { dropShare: 0.3, tiredSessions: 3, badSleepWeeks: 3, maxWeeks: 12, declineDays: 7 };
-/** Krav 9: protein target per kg body weight and day (Morton 2018: little more past ~1.6 g/kg). */
-export const PROTEIN_G_PER_KG = 1.6;
-/** Krav 9: weight gain per month that suits building muscle, % of body weight (tumregel). */
-export const GAIN_PER_MONTH: [number, number] = [0.5, 1];
 
 /** Krav 3: weeks in a block with the same core list (8–12; startvärde). */
 export const BLOCK_WEEKS = 10;
