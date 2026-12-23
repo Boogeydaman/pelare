@@ -1,12 +1,15 @@
 import { Trophy, X } from 'lucide-react';
 import { HangStep } from '../modules/hang/HangStep';
+import { AbsStep, absKey } from '../modules/gym/AbsStep';
+import { askAbs } from '../modules/gym/finisher';
+import { takeSaved } from '../modules/gym/Player';
 import { askHang, hangText } from '../modules/hang/hang';
 import { PainFields } from '../modules/run/painui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useCtx } from '../core/ctx';
 import { saveSession, setActive, uid, useActive } from '../core/db';
-import { fmtClock } from '../core/format';
+import { fmtClock, fmtNum } from '../core/format';
 import type { Feel, HangLog, LogData, Pain, SessionLog } from '../core/types';
 import { MODULE, MODULE_LIST } from '../modules/registry';
 import { ACCENT, Dim, ON, OnButton, useHold } from '../shared/player/parts';
@@ -27,27 +30,35 @@ export function PlayerPage() {
 
   const ctx = useCtx();
   const rehab = inRehab(ctx?.profile, ctx?.now);
-  // The last question of every session: hängövningar. Asked here, in the shared frame, so it comes after
-  // whatever the module's own player ends with (the gym's "Har du extra tid?").
-  const ask = !!ctx && !!active && askHang(ctx.profile, ctx.logs, new Date(), active.plan, rehab);
-  /** end: closed early from the header – saved as it is, without the question. */
+  // The questions after every session: hängövningar, then a magpass. Asked here, in the shared frame, so they
+  // come after whatever the module's own player ends with (the gym's "Har du extra tid?").
+  const askH = !!ctx && !!active && !active.hangDone && askHang(ctx.profile, ctx.logs, new Date(), active.plan, rehab);
+  const askA = !!ctx && !!active && !active.absDone && askAbs(ctx.profile, ctx.logs, new Date(), active.plan, rehab);
+  /** end: closed early from the header – saved as it is, without the questions. */
   const finish = useCallback(async (result?: LogData, end = false) => {
     if (!active) return;
-    // Already finished (closed during the hangs): keep the result and the time.
-    if (!active.finishedAt) await setActive({ ...active, result, finishedAt: Date.now() });
-    if (end || active.finishedAt || !ask) nav('/pass/klart', { replace: true });
-  }, [active, ask, nav]);
+    // Closed early: the sets done so far are in the gym player's own storage.
+    if (!active.finishedAt) await setActive({ ...active, result: result ?? (end ? takeSaved(`${active.plan.id}:${active.startedAt}`) : undefined), finishedAt: Date.now() });
+    // Closed during the questions: keep the session, and the magpass as far as it got.
+    else if (active.abs && !active.absDone) await setActive({ ...active, absDone: true, abs: { ...active.abs, finishedAt: Date.now(), result: takeSaved(absKey(active.abs)) } });
+    if (end || active.finishedAt || !(askH || askA)) nav('/pass/klart', { replace: true });
+  }, [active, askH, askA, nav]);
   const hung = async (hang: HangLog | null) => {
     if (!active) return;
-    if (hang) await setActive({ ...active, hang });
+    await setActive({ ...active, hangDone: true, ...(hang ? { hang } : {}) });
+    if (!askA) nav('/pass/klart', { replace: true });
+  };
+  const absDone = async (result?: LogData) => {
+    if (!active) return;
+    await setActive({ ...active, absDone: true, ...(active.abs ? { abs: { ...active.abs, finishedAt: Date.now(), result } } : {}) });
     nav('/pass/klart', { replace: true });
   };
   if (active === undefined) return null;
   if (active === null) return <Navigate to="/idag" replace />;
   const { plan } = active;
   if (active.finishedAt && !ctx) return null;
-  const hanging = !!active.finishedAt;
-  if (hanging && !ask) return <Navigate to="/pass/klart" replace />;
+  const asking = !!active.finishedAt;
+  if (asking && !askH && !askA) return <Navigate to="/pass/klart" replace />;
   const Body = plan.module === 'rest' ? null : MODULE[plan.module].Player;
 
   return (
@@ -59,14 +70,16 @@ export function PlayerPage() {
       <div className="safe-top safe-bottom mx-auto flex w-full max-w-lg flex-1 flex-col px-6">
         <header className="flex items-center justify-between py-2">
           <button {...close.handlers} aria-label="Avsluta passet" className="relative -m-2 flex h-12 w-12 touch-none select-none items-center justify-center rounded-full" style={close.progress ? { background: `rgb(var(--onpillar) / ${0.1 + close.progress * 0.3})` } : undefined}><X size={24} strokeWidth={1.75} /></button>
-          <div className="text-[15px] font-medium">{plan.title}</div>
+          <div className="text-[15px] font-medium">{active.abs && !active.absDone ? active.abs.plan.title : plan.title}</div>
           <Elapsed since={active.startedAt} />
         </header>
         <div className="mt-2 h-[3px] overflow-hidden rounded-full" style={{ background: 'rgb(var(--onpillar) / 0.25)' }}>
           <div className="h-full rounded-full transition-all duration-300" style={{ width: `${progress * 100}%`, background: ACCENT }} />
         </div>
         <main className="flex flex-1 flex-col pt-8">
-          {hanging ? <HangStep logs={ctx!.logs} now={ctx!.now} onDone={hung} /> : Body ? <Body plan={plan} storageKey={`${plan.id}:${active.startedAt}`} onProgress={setProgress} onFinish={(r) => void finish(r)} /> : (
+          {asking && askH ? <HangStep logs={ctx!.logs} now={ctx!.now} onDone={hung} />
+            : asking ? <AbsStep ctx={ctx!} done={active.result} running={active.abs} onProgress={setProgress} onDone={absDone} onStart={(p) => void setActive({ ...active, abs: { plan: p, startedAt: Date.now() } })} />
+            : Body ? <Body plan={plan} storageKey={`${plan.id}:${active.startedAt}`} onProgress={setProgress} onFinish={(r) => void finish(r)} /> : (
             <div className="flex flex-1 flex-col">
               <h1 className="font-serif text-display">Vila</h1>
               <Dim className="mt-4 text-[19px] leading-snug">{plan.content.kind === 'rest' ? plan.content.text : ''}</Dim>
@@ -118,6 +131,14 @@ export function DonePage() {
     };
   }, [active, ctx?.checkinSet, ctx?.checkin.feeling]);
 
+  // The magpass is a session of its own, saved together with this one.
+  const abs = useMemo<SessionLog | null>(() => {
+    const a = active?.abs;
+    if (!a?.result || a.result.kind !== 'strength' || !a.result.exercises.some((e) => e.sets.length)) return null;
+    return { id: uid(), module: 'gym', type: a.plan.type, title: a.plan.title, startedAt: new Date(a.startedAt).toISOString(),
+      minutes: Math.max(1, Math.round(((a.finishedAt ?? Date.now()) - a.startedAt) / 60000)), data: a.result, plan: a.plan };
+  }, [active?.abs]);
+
   const weeks = useMemo(() => {
     if (!ctx || !log) return null;
     const w = (logs: SessionLog[]) => Object.fromEntries(MODULE_LIST.map((m) => [m.id, m.weekly({ ...ctx, logs })])) as WeekProgress;
@@ -136,6 +157,7 @@ export function DonePage() {
     const d = Number(km.replace(',', '.'));
     const data = log.module === 'run' && km.trim() && !Number.isNaN(d) ? { kind: 'run' as const, ...(log.data?.kind === 'run' ? log.data : {}), distanceKm: d } : log.data;
     await saveSession({ ...log, feel, data, ...(pain !== null ? { pain } : {}), ...(runPain ? { pain: runPain.level, painSpot: runPain.spot } : {}), ...(effort !== null ? { effort } : {}) });
+    if (abs) await saveSession(abs);
     await setActive(null);
     nav(active.from || '/idag', { replace: true });
   };
@@ -149,6 +171,7 @@ export function DonePage() {
           {log.title} · <span className="num">{log.minutes}</span> min
         </p>
         {log.hang && <p className="rise num mt-1 text-[16px] text-ink2" style={{ animationDelay: '130ms' }}>{hangText(log.hang)}</p>}
+        {abs?.data?.kind === 'strength' && <p className="rise num mt-1 text-[16px] text-ink2" style={{ animationDelay: '130ms' }}>Magpass: {abs.data.exercises.map((e) => `${e.name} ${e.sets.map((x) => (x.kg ? `${fmtNum(x.kg)} kg × ${x.reps}` : x.reps)).join(', ')}`).join(' · ')}</p>}
         {records.length > 0 && !(log.module === 'run' && log.type !== 'walk') && (
           <div className="rise mt-8 rounded-[24px] px-5 py-4" style={{ background: color(active.plan.module, 0.12), animationDelay: '150ms' }}>
             <div className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: color(active.plan.module) }}><Trophy size={16} aria-hidden="true" /> {records.length === 1 ? 'Nytt rekord' : `${records.length} nya rekord`}</div>

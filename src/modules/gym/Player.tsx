@@ -45,6 +45,15 @@ function restore(storageKey: string): Saved | null {
   } catch { return null; }
 }
 
+/** What a session closed early had saved so far (and clears it) – "Spara det jag har gjort". */
+export function takeSaved(storageKey: string): LogData | undefined {
+  const s = restore(storageKey);
+  if (!s) return undefined;
+  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+  const exercises = s.results.filter((x) => x.sets.length);
+  return exercises.length || s.primLog ? { kind: 'strength', exercises, ...(s.primLog ? { primer: s.primLog } : {}) } : undefined;
+}
+
 export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter }: PlayerProps) {
   const ctx = useCtx();
   const saved = useMemo(() => restore(storageKey), [storageKey]);
@@ -719,7 +728,7 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
       <div className="flex flex-1 flex-col justify-center gap-6 py-6">
         {!it.bodyweight && (
           <>
-            <Adjust label={loadUnit(EX[it.id]).label} value={kg} onChange={setKg} step={it.step} hint={it.kg === null ? `Välj en vikt du klarar ungefär ${it.reps[0] + 2} gånger (${loadUnit(EX[it.id]).label})` : undefined} />
+            <Adjust label={loadUnit(EX[it.id]).label} value={kg} onChange={setKg} step={it.step} fine hint={it.kg === null ? `Välj en vikt du klarar ungefär ${it.reps[0] + 2} gånger (${loadUnit(EX[it.id]).label})` : undefined} />
             <div className="h-px" style={{ background: 'rgb(var(--onpillar) / 0.2)' }} />
           </>
         )}
@@ -734,15 +743,42 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   );
 }
 
-function Adjust({ label, value, onChange, step, hint }: { label: string; value: number; onChange: (v: number) => void; step: number; hint?: string }) {
+const FINE = [-1, -0.5, 0.5, 1];
+/** fine: for the weight – small buttons under it, and a tap on the number to type it exactly. */
+function Adjust({ label, value, onChange, step, hint, fine }: { label: string; value: number; onChange: (v: number) => void; step: number; hint?: string; fine?: boolean }) {
+  const [text, setText] = useState<string | null>(null);
+  const by = (d: number) => onChange(Math.max(0, Math.round((value + d) * 100) / 100));
+  // Counts as it is typed, so "Set klart" straight from the keyboard never uses the old weight.
+  const type = (t: string) => {
+    setText(t);
+    const v = parseNum(t);
+    if (v !== undefined && v >= 0 && v <= 999) onChange(Math.round(v * 100) / 100);
+  };
+  const size = fmtNum(value).length > 4 ? 'text-[64px]' : 'text-[88px]';
   return (
     <div>
       <div className="flex items-center justify-between">
-        <RoundButton label={`Minska ${label}`} onClick={() => onChange(Math.max(0, Math.round((value - step) * 100) / 100))}><Minus size={22} /></RoundButton>
-        <div className="num text-center text-[88px] font-semibold leading-none tracking-tight" style={{ color: ON }} aria-live="polite">{fmtNum(value)}</div>
-        <RoundButton label={`Öka ${label}`} onClick={() => onChange(Math.round((value + step) * 100) / 100)}><Plus size={22} /></RoundButton>
+        <RoundButton label={`Minska ${label}`} onClick={() => { setText(null); by(-step); }}><Minus size={22} /></RoundButton>
+        {text !== null ? (
+          <input autoFocus value={text} inputMode="decimal" enterKeyHint="done" aria-label={`${label}, skriv exakt`} onChange={(e) => type(e.target.value)} onFocus={(e) => e.target.select()}
+            onBlur={() => setText(null)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+            className="num h-[88px] w-[180px] rounded-2xl text-center text-[56px] font-semibold leading-none tracking-tight outline-none" style={{ color: ON, background: 'rgb(var(--onpillar) / 0.12)' }} />
+        ) : fine ? (
+          <button onClick={() => setText(fmtNum(value))} aria-label={`${fmtNum(value)} ${label}, tryck för att skriva exakt`} className={`num flex h-[88px] items-center text-center font-semibold leading-none tracking-tight ${size}`} style={{ color: ON }}>{fmtNum(value)}</button>
+        ) : (
+          <div className="num text-center text-[88px] font-semibold leading-none tracking-tight" style={{ color: ON }} aria-live="polite">{fmtNum(value)}</div>
+        )}
+        <RoundButton label={`Öka ${label}`} onClick={() => { setText(null); by(step); }}><Plus size={22} /></RoundButton>
       </div>
       <div className="mt-1 text-center text-[14px]" style={{ color: ON_DIM }}>{hint ?? label}</div>
+      {fine && (
+        <div className="mt-2 flex justify-center gap-2" role="group" aria-label="Finjustera vikten">
+          {FINE.map((d) => (
+            <button key={d} onClick={() => { setText(null); by(d); }} aria-label={`${d < 0 ? 'Minska' : 'Öka'} vikten med ${fmtNum(Math.abs(d))} kg`}
+              className="num h-10 min-w-[56px] rounded-full px-3 text-[14px] font-medium transition active:scale-95" style={{ border: `1px solid ${ON_LINE}`, color: ON_DIM }}>{d < 0 ? '−' : '+'}{fmtNum(Math.abs(d))}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

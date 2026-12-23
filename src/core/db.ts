@@ -15,7 +15,9 @@ export interface TechniqueVideo { id: string; exercise: string; date: string; bl
 export interface ExerciseImage { id: string; exercise: string; date: string; blob: Blob; size: number }
 
 /** The session that is running right now, so a reload does not lose it. */
-export interface ActiveSession { plan: PlannedSession; startedAt: number; from: string; result?: LogData; finishedAt?: number; hang?: HangLog }
+export interface ActiveSession { plan: PlannedSession; startedAt: number; from: string; result?: LogData; finishedAt?: number; hang?: HangLog;
+  /** The questions after a session: which are answered, and the ab session when it was started and done. */
+  hangDone?: boolean; absDone?: boolean; abs?: { plan: PlannedSession; startedAt: number; finishedAt?: number; result?: LogData } }
 
 class PelareDB extends Dexie {
   kv!: Table<KV, string>;

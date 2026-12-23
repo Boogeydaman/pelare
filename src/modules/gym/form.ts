@@ -628,6 +628,12 @@ export const FORM: Record<string, string[]> = {
     'Ingen gungning – stanna gungan innan nästa rep.',
     'Sänk långsamt.',
   ],
+  lying_leg_raise: [
+    'Tryck ländryggen mot golvet innan du börjar.',
+    'Andas ut på vägen upp och rulla upp bäckenet lite i toppen.',
+    'Sänk på två till tre sekunder.',
+    'Vänd innan svanken släpper, även om benen inte är nere.',
+  ],
   plank: [
     'Armbågarna under axlarna, kroppen rak från huvud till hälar.',
     'Kläm sätet och dra naveln in – ingen svank, ingen hög rumpa.',

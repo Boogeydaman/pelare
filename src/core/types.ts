@@ -62,6 +62,8 @@ export interface Profile {
   runEasyMin?: number;
   /** Hängövningar offered as the last question of every session. On unless set to false. */
   hang?: boolean;
+  /** Magpass (cable crunches and leg raises) offered after every session. On unless set to false. */
+  absAsk?: boolean;
   createdAt: string;
 }
 

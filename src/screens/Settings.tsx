@@ -68,6 +68,7 @@ export function Settings() {
           {weekProposal(p) && <p className="rounded-2xl px-4 py-3 text-[14px] leading-snug" style={{ background: 'rgb(var(--gym) / 0.12)' }}><span className="font-medium">Förslag på vecka ({mainGoal(p) === 'run' ? 'huvudmål löpning' : 'huvudmål muskler'}):</span> {weekProposal(p)!.text} {mainGoal(p) === 'run' ? 'Benmålen i gymmet är 60 % av de vanliga.' : 'Högst tre löppass i veckan, högst ett hårt.'}</p>}
           <Row title="Träningsdagar" right={p.trainingDays?.length ? [...p.trainingDays].sort().map((d) => WEEKDAYS[d]).join(', ') : 'Automatiskt'} onClick={() => setEdit('weekdays')} />
           <Row title="Hängövningar" sub="Sista frågan efter varje pass" right={p.hang === false ? 'Av' : 'På'} onClick={() => { const { hang: _, ...rest } = p; void saveProfile(p.hang === false ? rest : { ...rest, hang: false }); }} />
+          <Row title="Magpass" sub="Frågan efter varje pass: crunch i kabel och benlyft" right={p.absAsk === false ? 'Av' : 'På'} onClick={() => { const { absAsk: _, ...rest } = p; void saveProfile(p.absAsk === false ? rest : { ...rest, absAsk: false }); }} />
           <Row title="Var du tränar" right={p.places.map((x) => (x === 'gym' ? 'Gym' : 'Hemma')).join(', ')} onClick={() => setEdit('places')} />
           {p.places.includes('home') && <Row title="Utrustning hemma" right={p.homeEquipment.length ? `${p.homeEquipment.length} saker` : 'Ingen'} onClick={() => setEdit('equipment')} />}
         </Section>

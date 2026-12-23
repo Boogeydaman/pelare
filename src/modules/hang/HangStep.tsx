@@ -91,7 +91,7 @@ export function HangStep({ logs, now, onDone }: { logs: SessionLog[]; now: Date;
   if (phase === 'ask') {
     return (
       <div className="fade flex flex-1 flex-col">
-        <Dim>Sista frågan</Dim>
+        <Dim>Passet är klart</Dim>
         <h1 className="mt-2 font-serif text-title">Kan du göra hängövningar i&nbsp;dag?</h1>
         <Dim className="mt-2 text-[15px] leading-snug">{first ? 'Några minuter i en stång stärker grepp och senor i fingrar, armbågar och axlar.' : plan.why}</Dim>
         {!first && (

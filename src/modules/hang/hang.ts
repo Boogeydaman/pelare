@@ -1,4 +1,4 @@
-// Hängövningar efter passet: a few minutes of bar hangs offered as the last question of every session.
+// Hängövningar efter passet: a few minutes of bar hangs offered after every session.
 // Everything is derived from the hangs saved on the session logs (SessionLog.hang) – no state of its own.
 import type { HangLog, Profile, SessionLog } from '../../core/types';
 

@@ -82,6 +82,7 @@ export const HOWTO: Record<string, HowTo> = {
   // Mage
   cable_crunch: { anim: 'cable_crunch', how: ['Stå på knä framför kabeln och håll repet vid huvudet.', 'Rulla ihop ryggen och dra armbågarna mot låren. Rulla upp långsamt.', 'Vanligt fel: att böja i höften i stället för att rulla ryggen. Höften ska vara stilla.'] },
   hanging_knee: { anim: 'hanging_knee', how: ['Häng i stången med raka armar.', 'Lyft knäna mot bröstet och rulla upp bäckenet. Sänk långsamt.', 'Vanligt fel: att svinga. Stoppa rörelsen i botten innan nästa rep.'] },
+  lying_leg_raise: { anim: 'leg_raise', how: ['Ligg på rygg med händerna under sätet och benen raka.', 'Lyft benen till lodrätt och sänk kontrollerat tills hälarna nästan nuddar golvet.', 'Vanligt fel: att svanken släpper från golvet. Sänk mindre eller böj knäna.'] },
   plank: { anim: 'plank', how: ['Stöd på underarmarna med armbågarna under axlarna och tårna i golvet.', 'Håll kroppen rak från huvud till häl och andas lugnt.', 'Vanligt fel: svank eller uppstickande rumpa. Spänn sätet och magen.'] },
   half_hollow: { anim: 'hollow', how: ['Ligg på rygg och dra ena knät mot bröstet, det andra benet rakt.', 'Lyft armarna över huvudet och håll ländryggen i golvet.', 'Vanligt fel: att ländryggen lyfter. Höj benet eller armarna om det händer.'] },
   hollow: { anim: 'hollow', how: ['Ligg på rygg med armarna över huvudet och benen raka.', 'Lyft armar, axlar och ben från golvet så att bara ländryggen ligger kvar. Håll.', 'Vanligt fel: svank. Benen högre upp gör det lättare.'] },
