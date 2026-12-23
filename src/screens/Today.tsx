@@ -1,4 +1,5 @@
 import { Check, ChevronRight, Play, Plus, Settings2 } from 'lucide-react';
+import { quoteOfDay } from '../core/quotes';
 import { GymNotices } from '../modules/gym/checkin';
 import { PainTrendCard } from '../modules/run/painui';
 import { useEffect, useMemo, useState } from 'react';
@@ -495,17 +496,6 @@ function RestCard({ s, plan }: { s: PlannedSession; plan: WeekPlan }) {
     </section>
   );
 }
-
-/** Short, well-known lines from Jocko Willink – one a day, in his own words. */
-export const QUOTES = [
-  'Discipline equals freedom.',
-  "Don't count on motivation. Count on discipline.",
-  'Get after it.',
-  'Default: aggressive.',
-  "It's not what you preach, it's what you tolerate.",
-  'Extreme ownership.',
-];
-export const quoteOfDay = (now: Date) => QUOTES[Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 864e5) % QUOTES.length];
 
 function Quote({ now }: { now: Date }) {
   return (

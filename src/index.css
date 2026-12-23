@@ -1,5 +1,6 @@
 @import '@fontsource/instrument-serif/400.css';
 @import '@fontsource/instrument-serif/400-italic.css';
+@import '@fontsource/special-elite/400.css';
 @import '@fontsource-variable/inter-tight/wght.css';
 
 @tailwind base;
@@ -87,9 +88,14 @@ button { touch-action: manipulation; }
 .fade { animation: fade 200ms ease-out both; }
 /* Start screen: slow zoom on the background image, text rising in. */
 @keyframes splash-zoom { from { transform: scale(1.04); } to { transform: scale(1.14); } }
-.splash-zoom { animation: splash-zoom 3200ms ease-out both; }
+.splash-zoom { animation: splash-zoom 9000ms ease-out both; }
 @keyframes splash-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 .splash-rise { animation: splash-rise 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* The typewriter's cursor: takes no room, so the text does not move. */
+.type-cursor { position: relative; }
+.type-cursor::after { content: ''; position: absolute; left: 0.08em; bottom: -0.05em; width: 0.09em; height: 1em; background: currentColor; animation: type-cursor 900ms steps(1) infinite; }
+@keyframes type-cursor { 50% { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }

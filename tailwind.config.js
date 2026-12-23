@@ -10,6 +10,7 @@ export default {
       },
       fontFamily: {
         serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+        type: ['"Special Elite"', '"Courier New"', 'monospace'],
         sans: ['"Inter Tight Variable"', '"Inter Tight"', 'system-ui', 'sans-serif'],
       },
       fontSize: {

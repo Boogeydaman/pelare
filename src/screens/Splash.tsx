@@ -5,15 +5,41 @@ import { useLocation } from 'react-router-dom';
 import { coach } from '../core/coach';
 import { useCtx } from '../core/ctx';
 import { db, deleteSplashImage, saveProfile, uid, useActive, useSplashImages, type SplashImage } from '../core/db';
+import { keyDelay, lineAt, type Line } from '../core/quotes';
 import { MODULE_LIST } from '../modules/registry';
 import { color } from '../shared/ui/kit';
 
 let shownThisLaunch = false;
-const SHOW_MS = 2600;
+const HOLD_MS = 2400; // how long the finished line stays
+const LINE_KEY = 'pelare.splashLine';
 const ROTATE_KEY = 'pelare.splashIndex';
 
 const greeting = (h: number) => (h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 17 ? 'Hej' : 'God kväll');
-const LINES = ['Nu kör vi.', 'En dag i taget.', 'Lite varje dag slår mycket ibland.', 'Du behöver inte vara pigg – bara börja.', 'Kroppen minns varje pass.'];
+
+/** The next line in turn. */
+function nextLine(): Line {
+  try {
+    const k = (Number(localStorage.getItem(LINE_KEY) ?? -1) + 1) || 0;
+    localStorage.setItem(LINE_KEY, String(k));
+    return lineAt(k);
+  } catch { return lineAt(Math.floor(Math.random() * 40)); }
+}
+
+/** Writes the line out letter by letter. The rest is laid out but invisible, so no word jumps to a new row. */
+function Typewriter({ text, onDone }: { text: string; onDone: () => void }) {
+  const still = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, []);
+  const [n, setN] = useState(still ? text.length : 0);
+  useEffect(() => {
+    if (n >= text.length) { onDone(); return; }
+    const t = setTimeout(() => setN(n + 1), n === 0 ? 500 : keyDelay(text[n - 1], Math.random()));
+    return () => clearTimeout(t);
+  }, [n, text]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <h1 aria-label={text} className={`font-type leading-[1.2] ${text.length > 34 ? 'text-[30px]' : 'text-[38px]'}`} style={{ textShadow: '0 1px 12px rgb(0 0 0 / 0.55)' }}>
+      <span aria-hidden="true">{text.slice(0, n)}<span className="type-cursor" /><span className="opacity-0">{text.slice(n)}</span></span>
+    </h1>
+  );
+}
 
 /** Which image to show this time: the next one in turn, so they rotate between starts. */
 function nextIndex(n: number): number {
@@ -32,7 +58,8 @@ export function Splash() {
   const loc = useLocation();
   const [phase, setPhase] = useState<'wait' | 'show' | 'leaving' | 'gone'>(shownThisLaunch ? 'gone' : 'wait');
   const [url, setUrl] = useState<string | null>(null);
-  const [pick] = useState(() => ({ line: LINES[Math.floor(Math.random() * LINES.length)] }));
+  const [line, setLine] = useState<Line | null>(null);
+  const [typed, setTyped] = useState(false);
 
   const skip = !ctx || ctx.profile.splash?.off || active || loc.pathname.startsWith('/pass') || loc.pathname.startsWith('/veckan');
   const img: SplashImage | undefined = useMemo(() => (images && images.length ? images[nextIndex(images.length)] : undefined), [images]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,11 +85,13 @@ export function Splash() {
     return () => URL.revokeObjectURL(u);
   }, [img]);
 
+  // A new line each time it is shown; it closes a moment after the last letter.
+  useEffect(() => { if (phase === 'show') { setTyped(false); setLine(nextLine()); } }, [phase]);
   useEffect(() => {
-    if (phase !== 'show') return;
-    const a = setTimeout(() => setPhase('leaving'), SHOW_MS);
+    if (phase !== 'show' || !typed) return;
+    const a = setTimeout(() => setPhase('leaving'), HOLD_MS);
     return () => clearTimeout(a);
-  }, [phase]);
+  }, [phase, typed]);
   useEffect(() => {
     if (phase !== 'leaving') return;
     const a = setTimeout(() => setPhase('gone'), 450);
@@ -87,12 +116,18 @@ export function Splash() {
       className={`fixed inset-0 z-[100] flex flex-col overflow-hidden transition-opacity duration-500 ${phase === 'leaving' ? 'opacity-0' : 'opacity-100'}`}
       style={{ background: `linear-gradient(160deg, ${color('gym')}, ${color('run')} 60%, ${color('mobility')})`, color: '#fff' }}>
       {url && <img src={url} alt="" className="splash-zoom absolute inset-0 h-full w-full object-cover" />}
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgb(0 0 0 / 0.15) 0%, rgb(0 0 0 / 0.05) 35%, rgb(0 0 0 / 0.65) 100%)' }} />
+      <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgb(0 0 0 / 0.15) 0%, rgb(0 0 0 / 0.1) 35%, rgb(0 0 0 / 0.75) 100%)' }} />
       <div className="safe-top safe-bottom relative mx-auto flex w-full max-w-lg flex-1 flex-col px-7 pb-10">
         <div className="pt-6 text-[15px] font-medium tracking-wide opacity-90">Pelare</div>
         <div className="mt-auto">
           <div className="splash-rise text-[18px] opacity-90">{greeting(now.getHours())}.</div>
-          <h1 className={`splash-rise mt-1 font-serif leading-[1.02] ${(own || pick.line).length > 26 ? 'text-[40px]' : 'text-[52px]'}`} style={{ animationDelay: '120ms' }}>{own || pick.line}</h1>
+          {own && <div className="splash-rise mt-1 text-[17px] font-semibold leading-snug" style={{ animationDelay: '120ms' }}>{own}</div>}
+          {line && (
+            <figure className="mt-4">
+              <Typewriter key={line.text} text={line.text} onDone={() => setTyped(true)} />
+              <figcaption className={`mt-2 min-h-[20px] text-[14px] transition-opacity duration-500 ${typed ? 'opacity-90' : 'opacity-0'}`}>{line.by && `— ${line.by}`}</figcaption>
+            </figure>
+          )}
           {today && (
             <div className="splash-rise mt-6 rounded-2xl px-4 py-3 backdrop-blur-sm" style={{ background: 'rgb(255 255 255 / 0.16)', animationDelay: '260ms' }}>
               <div className="text-[13px] opacity-85">I dag</div>
