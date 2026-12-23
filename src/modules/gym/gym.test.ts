@@ -422,9 +422,14 @@ describe('Justering under passet och stabilare max', () => {
 
 describe('Byta ordning under passet', () => {
   it('en senare övning flyttas till nu, den nuvarande kommer direkt efter', async () => {
-    const { moveTo } = await import('./Player');
-    expect(moveTo(['knäböj', 'benpress', 'bencurl', 'vader'], 2, 1)).toEqual(['knäböj', 'bencurl', 'benpress', 'vader']);
-    expect(moveTo([0, 1, 2], 2, 0)).toEqual([2, 0, 1]);
+    const { reorder } = await import('./Player');
+    expect(reorder(4, [], 1, 2)).toEqual([0, 2, 1, 3]);
+    expect(reorder(3, [], 0, 2)).toEqual([2, 0, 1]);
+    // Supersets move as pairs, whichever of the two you tap or are on.
+    for (const ex of [0, 1]) for (const j of [2, 3]) expect(reorder(5, [[0, 1], [2, 3]], ex, j)).toEqual([2, 3, 0, 1, 4]);
+    expect(reorder(5, [[0, 1], [2, 3]], 1, 4)).toEqual([4, 0, 1, 2, 3]);
+    expect(reorder(5, [[1, 4], [2, 3]], 0, 4)).toEqual([1, 4, 0, 2, 3]);
+    expect(reorder(4, [[0, 1]], 0, 1)).toEqual([0, 1, 2, 3]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Check, ChevronLeft, Info, ListOrdered, Minus, Plus, Timer } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, Check, ChevronLeft, Info, ListOrdered, Minus, Plus, Timer } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { beep, unlockAudio } from '../../shared/ui/sound';
 import { fmtClock, fmtNum, vibrate } from '../../core/format';
@@ -23,12 +23,18 @@ import type { PlayerProps } from '../types';
 
 interface Saved { ex: number; set: number; phase: 'primer' | 'work' | 'feel' | 'extra'; prim?: Record<string, boolean>; primLog?: PrimerLog; primT0?: number; kg: number; reps: number; results: ExerciseResult[]; swaps?: Record<number, string>; warm?: Record<string, boolean>; order?: number[]; added?: StrengthItem[]; asked?: boolean; pairs?: [number, number][]; skipped?: number[] }
 
-/** Move the exercise at position `j` to position `now`; the ones in between shift one step later. */
-export function moveTo<T>(list: T[], j: number, now: number): T[] {
-  const next = [...list];
-  const [x] = next.splice(j, 1);
-  next.splice(now, 0, x);
-  return next;
+/**
+ * Do the exercise at position `j` now (a machine is busy): the new order as a list of old positions. A
+ * superset moves as a pair, and the current exercise (with its partner) comes right after.
+ */
+export function reorder(n: number, pairs: [number, number][], ex: number, j: number): number[] {
+  const unit = (p: number) => [...(pairs.find((x) => x.includes(p)) ?? [p])].sort((a, b) => a - b);
+  const all = Array.from({ length: n }, (_, k) => k);
+  const move = unit(j), now = unit(ex);
+  if (move.includes(ex)) return all;
+  const rest = all.filter((p) => !move.includes(p));
+  const at = rest.indexOf(now[0]);
+  return [...rest.slice(0, at), ...move, ...rest.slice(at)];
 }
 const KEY = 'pelare.gymplayer';
 
@@ -173,8 +179,13 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
     setKg(nextKg.current[j] ?? (doneSets.length ? doneSets[doneSets.length - 1].kg : n.kg ?? 20)); setReps(n.targets?.[Math.min(doneSets.length, n.sets - 1)] ?? n.target ?? n.reps[0]);
   };
   /** The next exercise not yet done after `from` (exercises done before going back are passed by). */
+  /** In a superset: the one of the two that is a set behind (left halfway when a machine was busy), else the first. */
+  const firstOf = (j: number, res: ExerciseResult[]) => {
+    const p = partnerOf(j), n = (x: number) => res[x]?.sets.length ?? 0;
+    return p >= 0 && isOpen(p, res) && (n(p) < n(j) || (n(p) === n(j) && p < j)) ? p : j;
+  };
   const nextAfter = (from: number, res: ExerciseResult[]) => {
-    for (let j = from + 1; j < items.length; j++) if ((res[j]?.sets.length ?? 0) < items[j].sets && !skipped.includes(j)) return j;
+    for (let j = from + 1; j < items.length; j++) if ((res[j]?.sets.length ?? 0) < items[j].sets && !skipped.includes(j)) return firstOf(j, res);
     return -1;
   };
   // Gym sessions can get one or two extra exercises at the end (not the hip rehab or the short ab sessions).
@@ -245,14 +256,33 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
   const addable = eqToday ? EXERCISES.filter((e) => canDo(e, eqToday) && e.group !== 'Höftrehab' && !items.some((i) => i.id === e.id)
     && (!query.trim() || `${e.name} ${e.group} ${e.primary.map((m) => MUSCLE_NAME[m]).join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))) : [];
 
-  /** Do a later exercise now (the machine is busy); the current one comes right after. */
+  /** Open exercises outside the current one and its superset partner: can be done now instead. Skipped ones too. */
+  const canDoNow = (j: number) => j !== ex && !!items[j] && (results[j]?.sets.length ?? 0) < items[j].sets;
+  /** The machine is busy: do another exercise (or superset) now; the current one comes right after, with its sets kept. */
   const doNow = (j: number) => {
-    if (j <= ex || set > 0) return;
-    setOrder(moveTo(order, j, ex));
-    setResults(moveTo(results, j, ex));
-    const n = items[j];
-    setKg(n.kg ?? 20); setReps(n.targets?.[0] ?? n.target ?? n.reps[0]); setListOpen(false);
+    if (!canDoNow(j)) return;
+    const p = partnerOf(j);
+    if (skipped.includes(j)) setSkipped(skipped.filter((x) => x !== j));
+    // Within a superset only the turn changes: the pair takes every other set by itself.
+    if (p === ex) { goTo(j, results); setFlash(null); setListOpen(false); return; }
+    const perm = reorder(items.length, pairs, ex, j);
+    const to = (old: number) => perm.indexOf(old);
+    const start = firstOf(j, results);
+    const name = (x: number) => { const q = partnerOf(x); return q >= 0 && isOpen(q, results) ? `${items[Math.min(x, q)].name} + ${items[Math.max(x, q)].name}` : items[x].name; };
+    goTo(start, results);
+    setEx(to(start));
+    setFlash(`Bytt ordning: ${name(j)} nu, sedan ${name(ex)}.`);
+    setOrder(perm.map((k) => order[k]));
+    setResults(perm.map((k) => results[k]));
+    setPairs(pairs.map(([a, b]) => [to(a), to(b)]));
+    setSkipped(skipped.filter((x) => x !== j).map(to));
+    // The ticked warm-up sets and suggested weights follow their exercise.
+    setWarm(Object.fromEntries(Object.entries(warm).map(([k, v]) => { const [pos, ...r] = k.split(':'); return [[to(Number(pos)), ...r].join(':'), v]; })));
+    nextKg.current = Object.fromEntries(Object.entries(nextKg.current).map(([k, v]) => [to(Number(k)), v]));
+    setListOpen(false);
   };
+  /** The next exercise or superset after the current one – for "Upptaget? Ta nästa först". */
+  const nextUnit = items.findIndex((_, i) => i > ex && i !== partnerOf(ex) && isOpen(i, results));
 
   const skip = () => {
     setSkipped([...skipped, ex]);
@@ -370,13 +400,13 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
 
       <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Passets övningar">
         <ol className="pb-4">
-          {set === 0 && items.length - ex > 1 && pairs.length === 0 && <li className="pb-2 text-[14px] text-ink2">Upptagen maskin? Tryck på en senare övning för att köra den nu – den här kommer direkt efter.</li>}
+          {items.some((_, i) => canDoNow(i)) && <li className="pb-2 text-[14px] text-ink2">Upptagen maskin? Tryck på en övning för att köra den nu – den här kommer direkt efter.{pairs.length > 0 ? ' Ett superset flyttas som par.' : ''}</li>}
           {items.map((x, i) => (
-            <li key={i} onClick={() => { if (pairs.length === 0) doNow(i); }} role={i > ex && set === 0 && pairs.length === 0 ? 'button' : undefined} className={`flex items-center justify-between gap-3 border-t border-rule py-3 ${i === ex ? 'font-semibold' : ''} ${i > ex && set === 0 ? 'cursor-pointer' : ''}`}>
+            <li key={i} onClick={() => doNow(i)} role={canDoNow(i) ? 'button' : undefined} className={`flex items-center justify-between gap-3 border-t border-rule py-3 ${i === ex ? 'font-semibold' : ''} ${canDoNow(i) ? 'cursor-pointer' : ''}`}>
               <span className="flex items-center gap-3">
                 <span className="num w-5 text-ink2">{i !== ex && (results[i]?.sets.length ?? 0) >= x.sets ? <Check size={16} aria-label="Klar" /> : i + 1}</span>
                 <span>
-                  <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}{i > ex && set === 0 && pairs.length === 0 ? <span className="ml-2 text-[13px] font-medium underline underline-offset-4">Kör nu</span> : null}{partnerOf(i) >= 0 ? <span className="ml-2 text-[12px] font-normal text-ink2">superset med {partnerOf(i) + 1}</span> : null}</span>
+                  <span className="block text-[16px]">{x.name}{i === ex ? ' · nu' : ''}{canDoNow(i) ? <span className="ml-2 text-[13px] font-medium underline underline-offset-4">Kör nu</span> : null}{partnerOf(i) >= 0 ? <span className="ml-2 text-[12px] font-normal text-ink2">superset med {partnerOf(i) + 1}</span> : null}</span>
                   <span className="num block text-[13px] font-normal text-ink2">{x.sets} set × {x.reps[0]}{x.reps[1] !== x.reps[0] ? `–${x.reps[1]}` : ''}{x.unit === 'sek' ? ' s' : ''}{x.kg ? ` · ${fmtNum(x.kg)} ${loadUnit(EX[x.id]).short}` : ''}</span>
                 </span>
               </span>
@@ -617,6 +647,11 @@ export function GymPlayer({ plan, storageKey, onProgress, onFinish: finishOuter 
         {set === 0 && options.length > 0 && (
           <button onClick={() => setSwapOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
             <ArrowLeftRight size={16} aria-hidden="true" /> Byt övning
+          </button>
+        )}
+        {set === 0 && nextUnit >= 0 && (
+          <button onClick={() => doNow(nextUnit)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
+            <ArrowUpDown size={16} aria-hidden="true" /> Upptaget? Ta nästa först
           </button>
         )}
         <button onClick={() => setListOpen(true)} className="flex min-h-[40px] items-center gap-1.5 px-1 text-[15px] font-medium underline underline-offset-4" style={{ color: ON_DIM }}>
