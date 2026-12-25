@@ -108,11 +108,6 @@ export function Today() {
         <button onClick={() => setPeek(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
           Visa hela passet <ChevronRight size={18} strokeWidth={1.75} />
         </button>
-        {(main.module === 'gym' || main.module === 'run') && !active && (
-          <button onClick={() => { setRestToday(true); setPick(null); setSwapType(null); }} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
-            Vila i dag – flytta passet till en senare dag <ChevronRight size={18} strokeWidth={1.75} />
-          </button>
-        )}
         {main.module === 'run' && swaps.length > 0 && !active && (
           <button onClick={() => setSwapOpen(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
             {main !== suggested ? 'Bytt pass – ändra igen' : 'Byt mot ett annat av veckans löppass'} <ChevronRight size={18} strokeWidth={1.75} />
@@ -143,6 +138,13 @@ export function Today() {
             ))}
           </ul>
         </section>
+      )}
+
+      {(main.module === 'gym' || main.module === 'run') && view.today.doneToday.length === 0 && !active && (
+        <button onClick={() => { setRestToday(true); setPick(null); setSwapType(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="mt-3 flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl border border-rule px-4 py-2 text-left">
+          <span><span className="block text-[15px] font-medium">Ta vilodag i dag</span><span className="block text-[13px] text-ink2">Passet flyttas till en senare dag i veckan, om det får plats</span></span>
+          <ChevronRight size={18} strokeWidth={1.5} className="shrink-0 text-ink2" aria-hidden="true" />
+        </button>
       )}
 
       {main.module !== 'rest' && view.today.doneToday.length === 0 && !ctx.logs.some((l) => isSameDay(l.startedAt, ctx.now) && (l.module === main.module || l.replaces)) && (

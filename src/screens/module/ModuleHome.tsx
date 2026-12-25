@@ -2,7 +2,9 @@ import { Play } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { articleFor } from '../../core/articles';
+import { coach } from '../../core/coach';
 import { useCtx } from '../../core/ctx';
+import { MODULE_LIST } from '../../modules/registry';
 import { fmtDate } from '../../core/format';
 import { useStart } from '../../core/start';
 import type { PlannedSession } from '../../core/types';
@@ -22,11 +24,19 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
   const [params, setParams] = useSearchParams();
   const diary = !!m.Diary && params.get('vy') === 'dagbok';
   const data = useMemo(() => ctx && {
+    // The same run as on Idag: when the week's next one has to wait today, the easier one, and why.
+    ...(() => {
+      if (m.id !== 'run') return {};
+      const v = coach(ctx, MODULE_LIST);
+      const today = v.runWaits && [v.primary, ...v.alternatives].find((s) => s.module === 'run');
+      return today ? { today, waits: v.runWaits } : {};
+    })(),
     next: m.nextSession(ctx), weekly: m.weekly(ctx), program: m.program(ctx), metrics: m.metrics(ctx),
     quick: m.quickStarts(ctx), history: ctx.logs.filter((l) => l.module === m.id).slice(0, 3),
   }, [ctx, m]);
   if (!data) return null;
-  const { next, weekly, program, metrics, quick, history } = data;
+  const { weekly, program, metrics, quick, history, waits } = data;
+  const next = data.today ?? data.next;
   const Icon = m.icon;
 
   return (
@@ -82,10 +92,12 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
 
       {/* Next session */}
       <section className="mt-8 rounded-[28px] p-6" style={{ background: color(m.id, 0.1) }}>
-        <div className="text-[13px] font-medium" style={{ color: color(m.id) }}>Nästa pass</div>
+        <div className="text-[13px] font-medium" style={{ color: color(m.id) }}>{waits ? 'Dagens löppass' : 'Nästa pass'}</div>
         <h2 className="mt-2 font-serif text-[40px] leading-[0.95]">{next.title}</h2>
         <Meta s={next} className="mt-2" />
-        <p className="mt-4 text-[15px] leading-snug">{next.reasons[0]?.text}</p>
+        {waits ? (
+          <p className="mt-4 text-[15px] leading-snug">Samma som på Idag. <span className="font-medium">{waits.planned.title}</span> är veckans nästa löppass men väntar till en senare dag: {waits.why}.</p>
+        ) : <p className="mt-4 text-[15px] leading-snug">{next.reasons[0]?.text}</p>}
         <div className="mt-5 flex items-center gap-4">
           <Primary kind={m.id} onClick={() => (ctx!.checkinSet ? start(next) : setGate(true))} className="flex-1"><Play size={18} fill="currentColor" /> Starta</Primary>
           <button onClick={() => setPeek(next)} className="min-h-[48px] px-2 text-[15px] font-medium">Visa passet</button>

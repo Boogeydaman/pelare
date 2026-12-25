@@ -27,6 +27,8 @@ export interface TodayView {
   /** Today's main session(s) already done (gym, running, or something that replaced them) – the day is complete. */
   doneToday: SessionLog[];
   week: WeekLine[];
+  /** The week's next run gave way to an easier one today: which, and why. Shown on Idag and under Löpning. */
+  runWaits?: { planned: PlannedSession; why: string };
   daysLeft: number; // including today
   aerobicMin: number; // this week, towards the health floor
   note?: string;
@@ -249,6 +251,18 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
     const day = gymRest.until.getDate() === new Date(now.getTime() + DAY).getDate() ? 'i morgon' : 'om ett par dagar';
     notes.push({ text: `${gymRest.title} väntar till ${day}: ${gymRest.why.charAt(0).toLowerCase()}${gymRest.why.slice(1)}. ${ok[0].s.module === 'run' ? 'Löpning i dag i stället' : 'I dag blir det något annat'} – gympasset flyttas till nästa lediga dag, så veckan hålls ändå.`, source: '1' });
   }
+  // The next run of the week was not for today, so an easier one is suggested: say so, and why – otherwise
+  // Idag and Löpning seem to disagree.
+  let runWaits: TodayView['runWaits'];
+  const planned = scored.find((x) => x.s.module === 'run');
+  const easier = ok.find((x) => x.s.module === 'run');
+  if (planned && easier && planned.s.type !== easier.s.type && !doneToday.length) {
+    const why = planned.blocked === 'lugn dag' ? (tired ? 'du är trött i dag' : hardToday ? 'du har redan kört ett hårt pass i dag' : 'du har kört två hårda dagar i rad')
+      : planned.blocked === 'löpning dag efter dag' ? 'du sprang i går'
+        : planned.blocked ?? (comeback ? 'första passet efter ett uppehåll ska vara lugnt' : planned.s.minutes > easier.s.minutes && planned.s.minutes >= checkin.minutes ? `det får inte plats på ${checkin.minutes} minuter` : 'benen är inte helt återhämtade än');
+    runWaits = { planned: planned.s, why };
+    easier.s = { ...easier.s, reasons: [{ text: `${planned.s.title} är veckans nästa löppass, men väntar till en senare dag: ${why}. Därför en lugnare runda i dag.` }, ...easier.s.reasons] };
+  }
   const primary = withCoachReason(ok[0].s, week, daysLeft);
   const alternatives: PlannedSession[] = [];
   for (const { s } of ok.slice(1)) {
@@ -257,7 +271,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
   }
 
   return {
-    primary, alternatives, notes, week, daysLeft, aerobicMin, doneToday,
+    primary, alternatives, notes, week, daysLeft, aerobicMin, doneToday, runWaits,
     addOns: addOns(primary, ctx, modules),
     note: notes[0]?.text,
   };

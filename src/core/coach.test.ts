@@ -43,6 +43,23 @@ describe('Coachen', () => {
     for (const s of all(v)) expect(heavyLegs(s), s.title).toBe(false);
   });
 
+  it('intervaller som får vänta: lugn runda i stället, och coachen säger vilket pass som väntar och varför', () => {
+    // Monday's run is done, so the week's next run is the intervals – but yesterday was heavy legs.
+    const logs = [...base, runLog(24 * 4), gymLog(20, ['squat', 'rdl', 'bulgarian'])];
+    const run = MODULE_LIST.find((m) => m.id === 'run')!;
+    expect(run.nextSession(ctx(logs)).type).toBe('intervals');
+    const v = coach(ctx(logs), MODULE_LIST);
+    const r = all(v).find((s) => s.module === 'run')!;
+    expect(r.type).toBe('easy');
+    expect(v.runWaits?.planned.type).toBe('intervals');
+    expect(v.runWaits?.why).toMatch(/24 timmar/);
+    expect(r.reasons.some((x) => /^Intervaller är veckans nästa löppass, men väntar/.test(x.text))).toBe(true);
+    // Rested legs: the intervals, and nothing to explain.
+    const rested = coach(ctx([...base, runLog(24 * 4)]), MODULE_LIST);
+    expect(all(rested).find((s) => s.module === 'run')!.type).toBe('intervals');
+    expect(rested.runWaits).toBeUndefined();
+  });
+
   it('hård löpning i går → inget tungt benpass i dag', () => {
     const v = coach(ctx([...base, runLog(20, 'intervals', 35)]), MODULE_LIST);
     for (const s of all(v)) expect(heavyLegs(s), s.title).toBe(false);
