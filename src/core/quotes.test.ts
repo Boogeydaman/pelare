@@ -1,13 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { JOCKO, OWN, keyDelay, lineAt } from './quotes';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { JOCKO, keyDelay, nextQuote, typeSpeed } from './quotes';
 
-describe('Citat på startskärmen', () => {
-  it('varannan rad är Jockos med hans namn, varannan appens egen utan namn, och alla visas', () => {
-    const seen = Array.from({ length: 2 * Math.max(JOCKO.length, OWN.length) }, (_, k) => lineAt(k));
-    seen.forEach((l, k) => { expect(l.by).toBe(k % 2 ? undefined : 'Jocko Willink'); expect(k % 2 ? OWN : JOCKO).toContain(l.text); });
-    expect(new Set(seen.map((l) => l.text)).size).toBe(JOCKO.length + OWN.length);
+describe('Jocko-citaten', () => {
+  beforeEach(() => {
+    const m = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } });
   });
-  it('varje rad är utskriven inom fem sekunder', () => {
-    for (const t of [...JOCKO, ...OWN]) expect([...t].reduce((a, c) => a + keyDelay(c, 0.5), 0), t).toBeLessThan(5000);
+  it('ett nytt citat varje gång, och alla visas på båda ställena', () => {
+    const splash = new Set<string>(), today = new Set<string>();
+    let last = '';
+    for (let k = 0; k < JOCKO.length * 3; k++) {
+      const a = nextQuote('splash'), b = nextQuote('today');
+      expect(a).not.toBe(last); expect(b).not.toBe(a);
+      last = b; splash.add(a); today.add(b);
+    }
+    expect([splash.size, today.size]).toEqual([JOCKO.length, JOCKO.length]);
+  });
+  it('byter även när bara Idag öppnas', () => {
+    const seen = Array.from({ length: JOCKO.length }, () => nextQuote('today'));
+    expect(new Set(seen).size).toBe(JOCKO.length);
+  });
+  it('inga dubbletter, och varje citat är utskrivet inom sju sekunder', () => {
+    expect(new Set(JOCKO).size).toBe(JOCKO.length);
+    for (const t of JOCKO) expect([...t].reduce((a, c) => a + keyDelay(c, 0.5), 0) * typeSpeed(t), t).toBeLessThan(7500);
   });
 });

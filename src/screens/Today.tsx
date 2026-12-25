@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Play, Plus, Settings2 } from 'lucide-react';
-import { quoteOfDay } from '../core/quotes';
+import { AUTHOR, nextQuote } from '../core/quotes';
 import { GymNotices } from '../modules/gym/checkin';
 import { PainTrendCard } from '../modules/run/painui';
 import { useEffect, useMemo, useState } from 'react';
@@ -75,7 +75,7 @@ export function Today() {
         <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink2">{fmtDayLong(ctx.now)}</span>
         <IconButton ariaLabel="Inställningar" onClick={() => nav('/installningar')}><Settings2 size={22} strokeWidth={1.75} /></IconButton>
       </header>
-      <Quote now={ctx.now} />
+      <Quote />
       <div className="mt-2 flex items-center justify-between gap-4">
         <h1 className="font-serif text-[40px] leading-[1.02]">{greeting(ctx.now)}<br /><span className="text-ink2">Dag {((ctx.now.getDay() + 6) % 7) + 1} av 7.</span></h1>
         <Link to="/du" aria-label="Veckan" className="shrink-0"><Pillars week={view.week} /></Link>
@@ -497,11 +497,18 @@ function RestCard({ s, plan }: { s: PlannedSession; plan: WeekPlan }) {
   );
 }
 
-function Quote({ now }: { now: Date }) {
+function Quote() {
+  // A new line every time you open Idag or come back to the app.
+  const [text, setText] = useState(() => nextQuote('today'));
+  useEffect(() => {
+    const vis = () => { if (document.visibilityState === 'visible') setText(nextQuote('today')); };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  }, []);
   return (
     <figure className="mt-3">
-      <blockquote className="font-serif text-[17px] italic leading-snug text-ink2">”{quoteOfDay(now)}”</blockquote>
-      <figcaption className="mt-0.5 text-[12px] text-ink2">— Jocko Willink</figcaption>
+      <blockquote className={`font-serif italic leading-snug text-ink2 ${text.length > 120 ? 'text-[15px]' : 'text-[17px]'}`}>”{text}”</blockquote>
+      <figcaption className="mt-0.5 text-[12px] text-ink2">— {AUTHOR}</figcaption>
     </figure>
   );
 }

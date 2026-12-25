@@ -1,29 +1,19 @@
 // Start screen: a short greeting over your own motivating images, with today's session.
-// Shown once per app start (not when switching back to it), never during a running session.
-import { useEffect, useMemo, useState } from 'react';
+// Shown when the app starts and when you come back after half an hour or more, never during a running session.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { coach } from '../core/coach';
 import { useCtx } from '../core/ctx';
 import { db, deleteSplashImage, saveProfile, uid, useActive, useSplashImages, type SplashImage } from '../core/db';
-import { keyDelay, lineAt, type Line } from '../core/quotes';
+import { AUTHOR, holdMs, keyDelay, nextQuote, typeSpeed } from '../core/quotes';
 import { MODULE_LIST } from '../modules/registry';
 import { color } from '../shared/ui/kit';
 
 let shownThisLaunch = false;
-const HOLD_MS = 2400; // how long the finished line stays
-const LINE_KEY = 'pelare.splashLine';
+const AWAY_MS = 30 * 60e3; // back after this long counts as opening the app again
 const ROTATE_KEY = 'pelare.splashIndex';
 
 const greeting = (h: number) => (h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 17 ? 'Hej' : 'God kväll');
-
-/** The next line in turn. */
-function nextLine(): Line {
-  try {
-    const k = (Number(localStorage.getItem(LINE_KEY) ?? -1) + 1) || 0;
-    localStorage.setItem(LINE_KEY, String(k));
-    return lineAt(k);
-  } catch { return lineAt(Math.floor(Math.random() * 40)); }
-}
 
 /** Writes the line out letter by letter. The rest is laid out but invisible, so no word jumps to a new row. */
 function Typewriter({ text, onDone }: { text: string; onDone: () => void }) {
@@ -31,11 +21,11 @@ function Typewriter({ text, onDone }: { text: string; onDone: () => void }) {
   const [n, setN] = useState(still ? text.length : 0);
   useEffect(() => {
     if (n >= text.length) { onDone(); return; }
-    const t = setTimeout(() => setN(n + 1), n === 0 ? 500 : keyDelay(text[n - 1], Math.random()));
+    const t = setTimeout(() => setN(n + 1), n === 0 ? 500 : keyDelay(text[n - 1], Math.random()) * typeSpeed(text));
     return () => clearTimeout(t);
   }, [n, text]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <h1 aria-label={text} className={`font-type leading-[1.2] ${text.length > 34 ? 'text-[30px]' : 'text-[38px]'}`} style={{ textShadow: '0 1px 12px rgb(0 0 0 / 0.55)' }}>
+    <h1 aria-label={text} className={`font-type leading-[1.2] ${text.length > 150 ? 'text-[20px]' : text.length > 80 ? 'text-[24px]' : text.length > 34 ? 'text-[30px]' : 'text-[38px]'}`} style={{ textShadow: '0 1px 12px rgb(0 0 0 / 0.55)' }}>
       <span aria-hidden="true">{text.slice(0, n)}<span className="type-cursor" /><span className="opacity-0">{text.slice(n)}</span></span>
     </h1>
   );
@@ -58,7 +48,7 @@ export function Splash() {
   const loc = useLocation();
   const [phase, setPhase] = useState<'wait' | 'show' | 'leaving' | 'gone'>(shownThisLaunch ? 'gone' : 'wait');
   const [url, setUrl] = useState<string | null>(null);
-  const [line, setLine] = useState<Line | null>(null);
+  const [line, setLine] = useState<string | null>(null);
   const [typed, setTyped] = useState(false);
 
   const skip = !ctx || ctx.profile.splash?.off || active || loc.pathname.startsWith('/pass') || loc.pathname.startsWith('/veckan');
@@ -70,6 +60,20 @@ export function Splash() {
     shownThisLaunch = true;
     setPhase(skip ? 'gone' : 'show');
   }, [phase, ctx, active, images, skip]);
+
+  // Android keeps the app alive in the background, so a real start is rare: coming back later shows it too.
+  const skipRef = useRef(skip);
+  skipRef.current = skip;
+  useEffect(() => {
+    let left = 0;
+    const vis = () => {
+      if (document.visibilityState === 'hidden') { left = Date.now(); return; }
+      if (left && Date.now() - left >= AWAY_MS && !skipRef.current) setPhase((p) => (p === 'gone' ? 'show' : p));
+      left = 0;
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
+  }, []);
 
   // "Visa startskärmen nu" in Settings.
   useEffect(() => {
@@ -86,12 +90,12 @@ export function Splash() {
   }, [img]);
 
   // A new line each time it is shown; it closes a moment after the last letter.
-  useEffect(() => { if (phase === 'show') { setTyped(false); setLine(nextLine()); } }, [phase]);
+  useEffect(() => { if (phase === 'show') { setTyped(false); setLine(nextQuote('splash')); } }, [phase]);
   useEffect(() => {
     if (phase !== 'show' || !typed) return;
-    const a = setTimeout(() => setPhase('leaving'), HOLD_MS);
+    const a = setTimeout(() => setPhase('leaving'), holdMs(line ?? ''));
     return () => clearTimeout(a);
-  }, [phase, typed]);
+  }, [phase, typed, line]);
   useEffect(() => {
     if (phase !== 'leaving') return;
     const a = setTimeout(() => setPhase('gone'), 450);
@@ -124,8 +128,8 @@ export function Splash() {
           {own && <div className="splash-rise mt-1 text-[17px] font-semibold leading-snug" style={{ animationDelay: '120ms' }}>{own}</div>}
           {line && (
             <figure className="mt-4">
-              <Typewriter key={line.text} text={line.text} onDone={() => setTyped(true)} />
-              <figcaption className={`mt-2 min-h-[20px] text-[14px] transition-opacity duration-500 ${typed ? 'opacity-90' : 'opacity-0'}`}>{line.by && `— ${line.by}`}</figcaption>
+              <Typewriter key={line} text={line} onDone={() => setTyped(true)} />
+              <figcaption className={`mt-2 min-h-[20px] text-[14px] transition-opacity duration-500 ${typed ? 'opacity-90' : 'opacity-0'}`}>— {AUTHOR}</figcaption>
             </figure>
           )}
           {today && (
