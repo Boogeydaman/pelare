@@ -41,3 +41,11 @@ export const RUN_WALK = { stepsPerWeek: 3, maxEffort: 6, maxPain: 3, backDays: 1
 
 /** Krav 4: zones in share slower than 5 km pace; GPS filter; the voice. */
 export const PACE = { easy: 0.28, tempo: [0.05, 0.09] as [number, number], glitch: 0.15, windowSec: 60, uphill: 0.04 };
+/**
+ * The live pace (seconds). Easy running keeps the calm 60 s average (krav 4); tempo and long hard parts 30 s;
+ * intervals and the rests between them 12 s. `quick`: the newest seconds – when they differ more than `change`
+ * from the average the speed really changed, and the average starts over from there. `settle`: how long you get
+ * to reach speed in a new part before the voice and the time in the zone count. `distance`: the shortest
+ * average when the phone gives no speed and it has to come from the points.
+ */
+export const LIVE = { easy: PACE.windowSec, steady: 30, steadyFrom: 480, interval: 12, quick: 5, change: 0.15, settle: 10, distance: 15 };

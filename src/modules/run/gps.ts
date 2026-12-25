@@ -3,9 +3,13 @@
 import { registerPlugin } from '@capacitor/core';
 import { useEffect, useRef, useState } from 'react';
 import { NATIVE } from '../../core/native';
+import { LIVE } from './config';
 
-export interface Fix { lat: number; lon: number; acc: number; t: number; alt?: number | null }
+export interface Fix { lat: number; lon: number; acc: number; t: number; alt?: number | null;
+  /** The phone's own speed, m/s. */
+  v?: number | null }
 
+const mean = (r: { v: number }[]) => r.reduce((a, x) => a + x.v, 0) / r.length;
 const R = 6371000;
 const rad = (d: number) => (d * Math.PI) / 180;
 /** Great-circle distance in metres. */
@@ -21,13 +25,20 @@ export class Track {
   last?: Fix;
   private recent: { t: number; m: number; alt?: number | null }[] = [];
 
+  private speeds: { t: number; v: number }[] = [];
+  private cut = 0; // the latest clear change of speed
+  private seen = 0;
+
   constructor(meters = 0) { this.meters = meters; }
 
   /** Returns true when the fix counted. `active` = the session is running (not paused). */
   add(f: Fix, active: boolean): boolean {
     if (f.acc > 35) return false; // too vague to use
     const last = this.last;
-    if (!last || !active) { this.last = f; return false; }
+    this.seen = f.t;
+    if (!active) { this.last = f; this.speeds = []; this.recent = []; return false; } // a pause is not slow running
+    this.addSpeed(f);
+    if (!last) { this.last = f; return false; }
     const dt = (f.t - last.t) / 1000;
     if (dt <= 0) return false;
     const d = haversine(last, f);
@@ -43,13 +54,47 @@ export class Track {
     return true;
   }
 
-  /** Current pace in seconds per km, a moving average over the last 60 s (krav 4), or null. */
-  pace(now: number): number | null {
-    const r = this.recent.filter((x) => now - x.t <= 60000);
+  /**
+   * Current pace in seconds per km, or null: the phone's own speed (Doppler, about once a second) averaged
+   * over the last `window` seconds. The average never reaches back past `since` (where this part of the
+   * session started) or past the latest clear change of speed – but always covers the newest few seconds.
+   */
+  pace(now: number, window = LIVE.easy, since = 0): number | null {
+    const v = this.speedNow(now, window, since);
+    // A phone that reports no speed, or zero while the points clearly move: from the distance instead.
+    const d = v === null || v < 0.5 ? this.distSpeed(now, Math.max(window, LIVE.distance), since) : null;
+    const x = v !== null && v >= 0.5 ? v : d !== null && (v === null || d > 1) ? d : null;
+    return x ? 1000 / x : null;
+  }
+
+  private speedNow(now: number, window: number, since: number): number | null {
+    const end = this.speeds[this.speeds.length - 1]?.t;
+    if (end === undefined || now - end > 10000) return null;
+    const from = Math.max(end - window * 1000, Math.min(Math.max(since, this.cut), end - LIVE.quick * 1000));
+    const r = this.speeds.filter((x) => x.t > from);
+    return r.length >= 2 ? mean(r) : null;
+  }
+
+  private distSpeed(now: number, window: number, since: number): number | null {
+    const from = Math.max(now - window * 1000, Math.min(since, now - LIVE.distance * 1000));
+    const r = this.recent.filter((x) => x.t >= from);
     if (r.length < 2) return null;
-    const m = r[r.length - 1].m - r[0].m, s = (r[r.length - 1].t - r[0].t) / 1000;
-    if (m < 20 || s < 10) return null;
-    return (s / m) * 1000;
+    const last = r[r.length - 1];
+    // Standing still adds no points: then the time since the last one counts too.
+    const end = this.seen - last.t > 5000 ? this.seen : last.t;
+    const m = last.m - r[0].m, s = (end - r[0].t) / 1000;
+    return m < 20 || s < 10 ? null : m / s;
+  }
+
+  /** Keeps the speed of a fix, and notes when it has clearly changed. */
+  private addSpeed(f: Fix) {
+    if (typeof f.v !== 'number' || !(f.v >= 0) || f.v > 8) return;
+    this.speeds = [...this.speeds.filter((x) => f.t - x.t <= 65000 && x.t < f.t), { t: f.t, v: f.v }];
+    const quick = this.speeds.filter((x) => x.t > f.t - LIVE.quick * 1000);
+    const before = this.speeds.filter((x) => x.t > this.cut && x.t <= f.t - LIVE.quick * 1000);
+    if (quick.length < 3 || before.length < 2) return;
+    const b = mean(before);
+    if (Math.abs(mean(quick) - b) > Math.max(0.3, b * LIVE.change)) this.cut = f.t - LIVE.quick * 1000;
   }
 
   /** Krav 4: the slope over the last 60 s (0.04 = 4 % uphill) when the fixes have altitude, else null. */
@@ -62,7 +107,7 @@ export class Track {
   }
 }
 
-type Location = { latitude: number; longitude: number; accuracy: number; time: number | null; altitude?: number | null };
+type Location = { latitude: number; longitude: number; accuracy: number; time: number | null; altitude?: number | null; speed?: number | null };
 interface BgGeo {
   addWatcher(o: Record<string, unknown>, cb: (l?: Location, e?: { code?: string }) => void): Promise<string>;
   removeWatcher(o: { id: string }): Promise<void>;
@@ -73,7 +118,7 @@ const BackgroundGeolocation = NATIVE ? registerPlugin<BgGeo>('BackgroundGeolocat
 export type GpsStatus = 'off' | 'searching' | 'on' | 'denied' | 'unavailable';
 
 /** Measures distance while `enabled`; only adds distance while `active`. Survives reloads via storageKey. */
-export function useGps(enabled: boolean, active: boolean, storageKey: string) {
+export function useGps(enabled: boolean, active: boolean, storageKey: string, live: { window?: number; since?: number } = {}) {
   const key = `pelare.gps:${storageKey}`;
   const track = useRef<Track | null>(null);
   if (!track.current) {
@@ -104,12 +149,12 @@ export function useGps(enabled: boolean, active: boolean, storageKey: string) {
         requestPermissions: true, stale: false, distanceFilter: 0,
       }, (l, e) => {
         if (e) { setStatus(e.code === 'NOT_AUTHORIZED' ? 'denied' : 'unavailable'); return; }
-        if (l) onFix({ lat: l.latitude, lon: l.longitude, acc: l.accuracy, t: l.time ?? Date.now(), alt: l.altitude });
+        if (l) onFix({ lat: l.latitude, lon: l.longitude, acc: l.accuracy, t: l.time ?? Date.now(), alt: l.altitude, v: l.speed });
       }).then((id) => { if (gone) BackgroundGeolocation.removeWatcher({ id }); else stop = () => { BackgroundGeolocation.removeWatcher({ id }); }; })
         .catch(() => setStatus('unavailable'));
     } else if ('geolocation' in navigator) {
       const id = navigator.geolocation.watchPosition(
-        (p) => onFix({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: p.timestamp, alt: p.coords.altitude }),
+        (p) => onFix({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: p.timestamp, alt: p.coords.altitude, v: p.coords.speed }),
         (e) => setStatus(e.code === e.PERMISSION_DENIED ? 'denied' : 'searching'),
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
       );
@@ -121,7 +166,7 @@ export function useGps(enabled: boolean, active: boolean, storageKey: string) {
   return {
     status,
     meters: track.current.meters,
-    pace: track.current.pace(Date.now()),
+    pace: track.current.pace(Date.now(), live.window, live.since),
     grade: track.current.grade(Date.now()),
     lastFix: track.current.last?.t ?? null, // time of the latest GPS fix (ms)
     clear: () => { try { localStorage.removeItem(key); } catch { /* ignore */ } },

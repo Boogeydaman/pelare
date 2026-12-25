@@ -12,7 +12,7 @@ import { fmtKm, fmtPace, useGps, type GpsStatus } from './gps';
 import { useCtx } from '../../core/ctx';
 import { fmtPaceS, paceZones, zonePosition, type Zone } from './pace';
 import { segStats } from './planner';
-import { PACE } from './config';
+import { LIVE, PACE } from './config';
 
 const EFFORT_TEXT: Record<RunSegment['effort'], string> = {
   'hårt': 'Hårt – ungefär 8 av 10', 'gå': 'Gå', 'vila': 'Lugnt, återhämta dig', 'lugnt': 'Pratbart tempo',
@@ -53,7 +53,10 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
   const i = idx === -1 ? segments.length - 1 : idx;
   const seg = segments[i];
   const left = Math.max(0, ((ends[i] ?? 0) - elapsed) / 1000);
-  const gps = useGps(gpsOn, started && !paused, storageKey);
+  const segSec = Math.max(0, (elapsed - (ends[i - 1] ?? 0)) / 1000); // into this part
+  // The average starts over a few seconds into each part, so the jog before an interval is not in it.
+  const gps = useGps(gpsOn, started && !paused, storageKey, { window: liveWindow(plan.type, seg), since: i > 0 ? now - segSec * 1000 + LIVE.quick * 1000 : 0 });
+  const settled = i === 0 || segSec >= LIVE.settle;
 
   const finished = useRef(false);
   // For the summary afterwards: seconds in, over and under the target pace, and each kilometre's time.
@@ -92,6 +95,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     if (idx !== lastIdx.current) {
       buzz(BUZZ.segment);
       lastIdx.current = idx;
+      zoneState.current = freshZone(idx);
       if (voiceOn) announce(idx);
     }
   }, [idx, started, finish, segments.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,8 +111,10 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     const z = gpsOn ? zoneFor(plan.type, sg, zones) : null;
     beep(2, 880, 120);
     speak(`${sg.label}, ${sayMin(sg.seconds)}.${z && sg.effort === 'lugnt' && plan.type !== 'test' ? ` Pratbart tempo, inte fortare än ${sayPace(z[0])} per kilometer.` : z ? ` Sikta på ${sayPace(z[0])} till ${sayPace(z[1])} per kilometer.` : sg.effort === 'gå' ? '' : sg.effort === 'hårt' ? ' Hårt nu.' : ' Pratbart tempo.'}`);
-    zoneState.current = { status: 'unknown', since: Date.now(), said: Date.now() };
+    zoneState.current = freshZone(k);
   };
+  // A new part: quiet for 45 s, but in a hard part the first cue may come after 25 s – intervals are short.
+  const freshZone = (k: number) => ({ status: 'unknown', since: Date.now(), said: Date.now() - (segments[k]?.effort === 'hårt' ? 20000 : 0) });
   // Pace zone: say it when you drift out of the green (and stay out ~20 s), and confirm now and then when you are in it.
   const zoneState = useRef<{ status: string; since: number; said: number }>({ status: 'unknown', since: 0, said: 0 });
   const zone = seg && gpsOn ? zoneFor(plan.type, seg, zones) : null;
@@ -117,7 +123,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     const st = stats.current;
     const t = Date.now();
     const fresh = gps.lastFix !== null && t - gps.lastFix < 20000;
-    if (started && !paused && zone && gps.pace !== null && fresh && st.last) {
+    if (started && !paused && settled && zone && gps.pace !== null && fresh && st.last) {
       const dt = Math.min(5, (t - st.last) / 1000);
       const x = zonePosition(gps.pace, zone);
       // Easy has no slow end (krav 4): slower than the zone counts as in it.
@@ -130,7 +136,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     return () => clearInterval(id);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if ((!voiceOn && !buzzOn) || !started || paused || !zone || gps.pace === null) return;
+    if ((!voiceOn && !buzzOn) || !started || paused || !zone || !settled || gps.pace === null) return;
     if (gps.lastFix && Date.now() - gps.lastFix > 20000) return; // stale – the app was asleep
     const x = zonePosition(gps.pace, zone);
     const z = zoneState.current;
@@ -298,7 +304,12 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
   );
 }
 
-/** Target pace for this part of the session, from your own zones. */
+/** Seconds the live pace is averaged over: calm in easy running, quick in intervals and the rests between them. */
+export function liveWindow(type: string, seg?: RunSegment): number {
+  if (!seg || seg.effort === 'lugnt') return LIVE.easy;
+  return seg.effort === 'hårt' && (type === 'tempo' || seg.seconds >= LIVE.steadyFrom) ? LIVE.steady : LIVE.interval;
+}
+
 /**
  * Krav 4: what the voice reacts to. Easy runs: only "too fast" – slower counts as fine, and uphill over 4 %
  * the voice is quiet (null). Tempo and intervals: both ways. x from zonePosition; prev keeps the in-between band.
@@ -309,6 +320,7 @@ export function paceStatus(x: number, prev: string, easyRun: boolean, grade: num
   return easyRun && raw === 'slow' ? 'green' : raw;
 }
 
+/** Target pace for this part of the session, from your own zones. */
 function zoneFor(type: string, seg: RunSegment, z: ReturnType<typeof paceZones>): Zone | null {
   if (!z || seg.seconds < 60) return null;
   if (seg.effort === 'lugnt') return type === 'test' ? [z.easy[0] * 0.97, z.easy[1]] : z.easy;
