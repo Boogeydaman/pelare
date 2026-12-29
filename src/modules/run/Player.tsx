@@ -13,6 +13,8 @@ import { useCtx } from '../../core/ctx';
 import { fmtPaceS, paceZones, zonePosition, type Zone } from './pace';
 import { segStats } from './planner';
 import { LIVE, PACE } from './config';
+import { SPRINT_STOP } from './sprint';
+import { PlainInstead } from './sprintui';
 
 const EFFORT_TEXT: Record<RunSegment['effort'], string> = {
   'hårt': 'Hårt – ungefär 8 av 10', 'gå': 'Gå', 'vila': 'Lugnt, återhämta dig', 'lugnt': 'Pratbart tempo',
@@ -23,12 +25,15 @@ const GPS_TEXT: Record<GpsStatus, string> = {
 };
 
 /** The session runs on a fixed timeline (start time, pauses, skips), so it is right even after the screen was off. */
-interface Clock { startedAt: number | null; pausedAt: number | null; pausedMs: number; skipMs: number }
+interface Clock { startedAt: number | null; pausedAt: number | null; pausedMs: number; skipMs: number; /** The sprint part ended early: from this part up to that one, not done. */ cut?: [number, number] }
 const EMPTY: Clock = { startedAt: null, pausedAt: null, pausedMs: 0, skipMs: 0 };
 
 const readPref = (k = 'pelare.gps') => { try { return localStorage.getItem(k) !== '0'; } catch { return true; } };
 
 const sayMin = (sec: number) => (sec >= 90 ? `${Math.round(sec / 60)} minuter` : sec >= 60 ? '1 minut' : `${Math.round(sec)} sekunder`);
+
+/** "2 minuter", "1 minut och 15 sekunder". */
+const sayRest = (sec: number) => { const m = Math.floor(sec / 60), s = sec % 60; return `${m === 1 ? '1 minut' : `${m} minuter`}${s ? ` och ${s} sekunder` : ''}`; };
 
 export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProps) {
   const segments: RunSegment[] = useMemo(() => (plan.content.kind === 'run' ? plan.content.segments : []), [plan]);
@@ -68,20 +73,23 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
   })());
   const saveStats = () => { try { localStorage.setItem(statsKey, JSON.stringify(stats.current)); } catch { /* ignore */ } };
 
+  const cut = clock.cut;
   const finish = useCallback((done: number) => {
     if (finished.current) return;
     finished.current = true;
+    const isCut = (k: number) => !!cut && k >= cut[0] && k < cut[1];
     try { localStorage.removeItem(key); localStorage.removeItem(statsKey); } catch { /* ignore */ }
     gps.clear();
     const distanceKm = gps.meters >= 50 ? Math.round(gps.meters / 10) / 100 : undefined;
     const st = stats.current;
     const zoneSec = st.green + st.fast + st.slow;
     // Krav 1: running minutes and the longest continuous easy running, from the segments done.
-    onFinish({ kind: 'run', segmentsDone: done, ...segStats(segments.slice(0, done)), ...(distanceKm ? { distanceKm } : {}),
+    onFinish({ kind: 'run', segmentsDone: done, ...segStats(segments.slice(0, done).filter((_, k) => !isCut(k))),
+      ...(plan.sprint ? { sprint: { phase: plan.sprint.phase, step: plan.sprint.step, reps: plan.sprint.planned, done: segments.slice(0, done).filter((s, k) => s.part === 'sprint' && s.effort === 'hårt' && !isCut(k)).length } } : {}), ...(distanceKm ? { distanceKm } : {}),
       ...(zoneSec >= 60 ? { zone: { green: Math.round(st.green), fast: Math.round(st.fast), slow: Math.round(st.slow) } } : {}),
       ...(st.splits.length ? { splits: st.splits.map(Math.round) } : {}),
       ...(st.intervals.length ? { intervals: st.intervals.map((x) => ({ seconds: Math.round(x.seconds), meters: Math.round(x.meters) })) } : {}) });
-  }, [key, statsKey, gps, onFinish, segments]);
+  }, [key, statsKey, gps, onFinish, segments, plan.sprint, cut]);
 
   // Segment changes: vibrate, and finish at the end.
   const lastIdx = useRef(i);
@@ -109,7 +117,15 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     const segStart = k > 0 ? ends[k - 1] : 0;
     if (elapsed - segStart > 20000) return;
     const z = gpsOn ? zoneFor(plan.type, sg, zones) : null;
+    // Sprints and strides: a short start and stop signal – the words come ten seconds before instead.
+    if (sg.part === 'stride' || sg.part === 'sprint') {
+      if (sg.effort === 'hårt') { beep(1, 1320, 350); return; }
+      beep(2, 660, 160);
+      speak(sg.part === 'sprint' && segments[k + 1]?.part !== 'sprint' ? 'Bra. Sprintarna är klara, gå en stund.' : `Gå. ${sg.seconds >= 60 ? `Vila ${sayRest(sg.seconds)}.` : ''}`);
+      return;
+    }
     beep(2, 880, 120);
+    if (sg.cue) { speak(`${sg.label}, ${sayMin(sg.seconds)}. ${sg.cue}`); return; }
     speak(`${sg.label}, ${sayMin(sg.seconds)}.${z && sg.effort === 'lugnt' && plan.type !== 'test' ? ` Pratbart tempo, inte fortare än ${sayPace(z[0])} per kilometer.` : z ? ` Sikta på ${sayPace(z[0])} till ${sayPace(z[1])} per kilometer.` : sg.effort === 'gå' ? '' : sg.effort === 'hårt' ? ' Hårt nu.' : ' Pratbart tempo.'}`);
     zoneState.current = freshZone(k);
   };
@@ -156,7 +172,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     const st = stats.current;
     if (st.seg.i === i) return;
     const prev = segments[st.seg.i];
-    if (st.seg.i >= 0 && prev?.effort === 'hårt' && gpsOn) {
+    if (st.seg.i >= 0 && prev?.effort === 'hårt' && !prev.part && gpsOn) {
       const m = gps.meters - st.seg.m;
       // Actual time, so a skipped or cut interval still gets the right pace.
       const sec = st.seg.t !== undefined ? Math.min(prev.seconds, (elapsed - st.seg.t) / 1000) : prev.seconds;
@@ -183,6 +199,14 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     if (!voiceOn || !started || paused || !seg || seg.effort !== 'hårt' || seg.seconds < 60) return;
     if (left <= 10 && left > 8 && tenLeft.current !== i) { tenLeft.current = i; speak('Tio sekunder kvar.'); }
   }, [left, voiceOn, started, paused, seg, i]);
+
+  // Ten seconds before a sprint or stride: get ready, which one and how hard.
+  const ready = useRef(-1);
+  useEffect(() => {
+    const n = segments[i + 1];
+    if (!voiceOn || !started || paused || !n || n.effort !== 'hårt' || (n.part !== 'sprint' && n.part !== 'stride')) return;
+    if (left <= 10 && left > 6 && ready.current !== i) { ready.current = i; speak(`Gör dig redo. ${n.label}.${n.feel ? ` ${n.feel.replace('–', ' till ').replace('%', 'procent')}.` : ''}`); }
+  }, [left, voiceOn, started, paused, segments, i]);
 
   const p = Math.round((Math.min(elapsed, total) / Math.max(1, total)) * 200) / 200;
   useEffect(() => onProgress(p), [p, onProgress]);
@@ -232,6 +256,10 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
     if (i + 1 >= segments.length) { finish(segments.length); return; }
     setClock({ ...clock, skipMs: clock.skipMs + (ends[i] - elapsed) });
   };
+  // Speed dropping or enough: straight to the easy jog. What was left of the sprint part does not count as done.
+  const lastSprint = segments.reduce((m, s, k) => (s.part === 'sprint' ? k : m), -1);
+  const inSprints = started && seg?.part !== undefined && seg.part !== 'drill' && i < lastSprint;
+  const endSprints = () => setClock({ ...clock, cut: [i, lastSprint + 1], skipMs: clock.skipMs + (ends[lastSprint] - elapsed) });
   const toggleVoice = () => { const v = !voiceOn; setVoiceOn(v); try { localStorage.setItem('pelare.voice', v ? '1' : '0'); } catch { /* ignore */ } if (v) speak('Rösten är på.'); };
   const toggleBuzz = () => { const v = !buzzOn; setBuzzOn(v); try { localStorage.setItem('pelare.buzz', v ? '1' : '0'); } catch { /* ignore */ } if (v) buzz(BUZZ.good); };
   const toggleGps = () => { const v = !gpsOn; setGpsOn(v); try { localStorage.setItem('pelare.gps', v ? '1' : '0'); } catch { /* ignore */ } };
@@ -242,8 +270,9 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
 
   return (
     <div className="flex flex-1 flex-col">
-      <Dim>{EFFORT_TEXT[seg.effort]}</Dim>
+      <Dim>{seg.feel ?? (seg.part ? (seg.effort === 'gå' ? 'Gå tills nästa startar' : 'Lugnt och kontrollerat') : EFFORT_TEXT[seg.effort])}</Dim>
       <h1 className="mt-2 font-serif text-title">{seg.label}</h1>
+      {seg.cue && <Dim className="mt-2 text-[15px] leading-snug">{seg.cue}</Dim>}
 
       <div className="flex flex-1 flex-col items-center justify-center">
         <div className={`num font-semibold leading-none tracking-tight ${gpsOn && started ? 'text-[80px]' : 'text-[112px]'}`} aria-live="off">{fmtClock(left)}</div>
@@ -254,7 +283,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
           </div>
         )}
         {gpsOn && GPS_TEXT[gps.status] && <Dim className="mt-3 max-w-[18rem] text-center text-[14px]">{GPS_TEXT[gps.status]}</Dim>}
-        {gpsOn && started && <PaceGauge zone={zoneFor(plan.type, seg, zones)} pace={gps.pace} hasZones={!!zones} walk={seg.effort === 'gå' || seg.effort === 'vila' || plan.type === 'walkrun'} />}
+        {gpsOn && started && !seg.part && <PaceGauge zone={zoneFor(plan.type, seg, zones)} pace={gps.pace} hasZones={!!zones} walk={seg.effort === 'gå' || seg.effort === 'vila' || plan.type === 'walkrun'} />}
       </div>
 
       <div className="mb-6 flex h-8 items-end gap-[3px]" aria-hidden="true">
@@ -265,7 +294,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
           }} />
         ))}
       </div>
-      {next && <Dim className="mb-4">Sedan: {next.label} · {fmtClock(next.seconds)}</Dim>}
+      {next && <Dim className="mb-4">Sedan: {next.label} · {next.info ?? fmtClock(next.seconds)}{next.feel ? ` · ${next.feel}` : ''}</Dim>}
 
       {!started ? (
         <>
@@ -283,6 +312,7 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
           </button>
           {buzzOn && <p className="mb-3 px-1 text-[13px] leading-snug" style={{ color: ON_DIM }}>Många snabba surr: för fort – sakta ner. Två långa: för lugnt – öka. Ett kort: bra tempo. Ett långt: nästa del av passet börjar.{gpsOn ? '' : ' Tempot kräver GPS.'}</p>}
           {!buzzOn && <div className="mb-2" />}
+          <PlainInstead plan={plan} />
           <OnButton onClick={start}><Play size={22} /> Starta</OnButton>
         </>
       ) : (
@@ -293,6 +323,12 @@ export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProp
               : <OnButton hold onClick={pause}><Pause size={22} /> Håll för paus</OnButton>}
             <RoundButton hold size={64} label="Nästa del" onClick={skip}><SkipForward size={22} /></RoundButton>
           </div>
+          {inSprints && !paused && (
+            <div className="mt-3">
+              <OnButton ghost hold onClick={endSprints}>Håll för att avsluta sprintdelen</OnButton>
+              <Dim className="mt-1 text-center text-[13px]">{SPRINT_STOP}</Dim>
+            </div>
+          )}
           <button {...end.handlers} className="relative mt-3 min-h-[44px] touch-none select-none overflow-hidden rounded-full text-[15px] underline underline-offset-4" style={{ color: 'rgb(var(--onpillar) / 0.72)' }}>
             <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${end.progress * 100}%`, background: 'rgb(var(--onpillar) / 0.18)' }} aria-hidden="true" />
             <span className="relative">Håll inne för att avsluta och logga</span>
@@ -322,7 +358,7 @@ export function paceStatus(x: number, prev: string, easyRun: boolean, grade: num
 
 /** Target pace for this part of the session, from your own zones. */
 function zoneFor(type: string, seg: RunSegment, z: ReturnType<typeof paceZones>): Zone | null {
-  if (!z || seg.seconds < 60) return null;
+  if (!z || seg.part || seg.seconds < 60) return null;
   if (seg.effort === 'lugnt') return type === 'test' ? [z.easy[0] * 0.97, z.easy[1]] : z.easy;
   if (seg.effort === 'hårt') return type === 'tempo' ? z.tempo : type === 'test' ? [z.p5 * 0.98, z.p5 * 1.04] : z.interval;
   return null;

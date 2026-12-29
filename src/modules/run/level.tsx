@@ -7,6 +7,7 @@ import { Segmented, color } from '../../shared/ui/kit';
 import { runProgramId } from '../common';
 import { RUN } from './config';
 import { DISTANCE, easyMinutes, guard, runLevel } from './planner';
+import { SprintSetting } from './sprintui';
 import { programProgress, raceExcess, raceFit } from './race';
 
 export function RunLevelSetting() {
@@ -33,6 +34,7 @@ export function RunLevelSetting() {
           <button onClick={lower} className="mt-3 inline-flex min-h-[40px] items-center rounded-full border border-line px-4 text-[14px] font-medium">Sänk nivån 20 %</button>
         </>
       )}
+      {id === '5k' && <SprintSetting />}
       {id in DISTANCE && <RaceSection />}
       {id === 'maintain' && (
         <div className="mt-4">

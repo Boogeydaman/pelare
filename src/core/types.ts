@@ -60,6 +60,10 @@ export interface Profile {
   runDrops?: string[];
   /** Running, Underhåll (krav 2): the easy run's length in minutes (20–60). */
   runEasyMin?: number;
+  /** Running, Snabbare 5 km: sprints in the easy run. On unless set to false. */
+  sprint?: boolean;
+  /** The day (YYYY-MM-DD) you chose a plain easy run instead of the sprints. */
+  sprintSkip?: string;
   /** Hängövningar offered as the last question of every session. On unless set to false. */
   hang?: boolean;
   /** Magpass (cable crunches and leg raises) offered after every session. On unless set to false. */
@@ -125,7 +129,10 @@ export interface StrengthItem {
 export interface PrimerItem { id: string; name: string; sets: number; reps: number; sides?: 2; cue: string }
 /** The explosive start as done: sets per drill, and when it started and ended (to learn how long it takes). */
 export interface PrimerLog { done: { id: string; sets: number }[]; t0?: number; t1?: number }
-export interface RunSegment { label: string; seconds: number; effort: 'gå' | 'lugnt' | 'hårt' | 'vila' }
+/** part: belongs to the sprint part of an easy run (no pace target); feel and cue: shown instead of the usual effort text; info: shown instead of the time (a distance). */
+export interface RunSegment { label: string; seconds: number; effort: 'gå' | 'lugnt' | 'hårt' | 'vila'; part?: 'drill' | 'stride' | 'sprint'; feel?: string; cue?: string; info?: string }
+/** The sprint part of an easy run in Snabbare 5 km: phase, step, sprints today (planned: in the step) and what the card shows. */
+export interface SprintPlan { phase: 1 | 2 | 3; step: number; reps: number; planned: number; label: string; what: string; pct: string; rest: number; runMin: number; why: string }
 /** One interval in a follow-along workout: work for `seconds` (split per side when sides = 2), then rest. */
 export interface CircuitItem { id: string; name: string; cue: string; seconds: number; rest: number; sides?: 2; label?: string }
 export interface HoldItem { id: string; name: string; seconds: number; sides: 1 | 2; rounds: number; cue: string }
@@ -147,6 +154,7 @@ export interface PlannedSession {
   summary: string;
   reasons: Reason[];
   content: Content;
+  sprint?: SprintPlan;
   penalty?: number; // 0–1, lowers the coach's score (e.g. muscles not recovered)
 }
 
@@ -164,7 +172,7 @@ export interface ExerciseResult {
 
 export type LogData =
   | { kind: 'strength'; exercises: ExerciseResult[]; primer?: PrimerLog }
-  | { kind: 'run'; runMin?: number; longestRun?: number; hardMin?: number; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[] } // zone: seconds in/over/under the target pace; splits: seconds per km
+  | { kind: 'run'; runMin?: number; longestRun?: number; hardMin?: number; distanceKm?: number; segmentsDone?: number; zone?: { green: number; fast: number; slow: number }; splits?: number[]; intervals?: { seconds: number; meters: number }[]; sprint?: { phase: 1 | 2 | 3; step: number; reps: number; done: number } } // sprint: sprints in the step and done; zone: seconds in/over/under the target pace; splits: seconds per km
   | { kind: 'mobility'; holdsDone: number }
   | { kind: 'circuit'; done: number; total: number }
   | { kind: 'other'; activity: string };

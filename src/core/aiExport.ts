@@ -196,6 +196,7 @@ export function buildAiExport(ctx: ModuleCtx, checkins: CheckIn[], weeks: number
       if (!d?.splits?.length && !d?.intervals?.length && !plan) continue;
       p(`### ${d10(l.startedAt)} – ${l.title}`);
       if (plan) p(`- Planerat: ${plan.map((s) => `${s.label} (${fmtTime(s.seconds)}, ${s.effort})`).join(' → ')}`);
+      if (d?.sprint) p(`- Sprintar gjorda: ${d.sprint.done} av ${d.sprint.reps} (fas ${d.sprint.phase}; styrs på känsla, räknas som lugnt pass)`);
       if (d?.splits?.length) p(`- Kilometertider: ${d.splits.map((s, i) => `km ${i + 1} ${fmtPaceS(s)}`).join(', ')}`);
       if (d?.intervals?.length) p(`- Intervaller: ${d.intervals.map((x, i) => `#${i + 1} ${fmtTime(x.seconds)} ${x.meters} m (${pace(x.seconds, x.meters / 1000)})`).join(', ')}`);
       if (l.note) p(`- Anteckning: ${l.note}`);

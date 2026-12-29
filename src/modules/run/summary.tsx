@@ -29,6 +29,8 @@ export function summarizeRun(log: SessionLog, prev: SessionLog[]): RunSummaryDat
   const before = runs(prev).filter((l) => l.id !== log.id && new Date(l.startedAt) < new Date(log.startedAt))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt)); // newest first
   const withKm = before.filter((l) => km(l) > 0);
+  // Sprint sessions hold long walking rests: their average pace is not compared with anything.
+  const sprints = (l: SessionLog) => (l.data?.kind === 'run' ? l.data.sprint : undefined);
   const dist = km(log);
   const p = dist > 0 ? pace(log) : undefined;
   const lines: string[] = [];
@@ -37,12 +39,12 @@ export function summarizeRun(log: SessionLog, prev: SessionLog[]): RunSummaryDat
   // Records
   const longestMin = Math.max(0, ...before.map((l) => l.minutes));
   const longestKm = Math.max(0, ...withKm.map(km));
-  const fastest = Math.min(Infinity, ...withKm.filter((l) => km(l) >= 3).map(pace));
+  const fastest = Math.min(Infinity, ...withKm.filter((l) => km(l) >= 3 && !sprints(l)).map(pace));
   const fastestSplit = Math.min(Infinity, ...withKm.flatMap((l) => (l.data?.kind === 'run' ? l.data.splits ?? [] : [])));
   const recs: string[] = [];
   if (before.length && dist > longestKm && dist > 0) recs.push(`längsta distansen (${fmtKm(dist)} km)`);
   if (before.length && log.minutes > longestMin) recs.push(`längsta passet (${log.minutes} min)`);
-  if (p && dist >= 3 && fastest < Infinity && p < fastest) recs.push(`snabbaste rundan på 3 km eller mer (${fmtPaceS(p)} /km)`);
+  if (p && !sprints(log) && dist >= 3 && fastest < Infinity && p < fastest) recs.push(`snabbaste rundan på 3 km eller mer (${fmtPaceS(p)} /km)`);
   const bestSplit = d?.splits?.length ? Math.min(...d.splits) : Infinity;
   if (bestSplit < fastestSplit && fastestSplit < Infinity) recs.push(`snabbaste kilometern (${fmtPaceS(bestSplit)})`);
   if (recs.length) { headline = recs.length > 1 ? `${recs.length} nya rekord!` : 'Nytt rekord!'; lines.push(`Nytt: ${recs.length > 1 ? `${recs.slice(0, -1).join(', ')} och ${recs[recs.length - 1]}` : recs[0]}.`); }
@@ -84,8 +86,10 @@ export function summarizeRun(log: SessionLog, prev: SessionLog[]): RunSummaryDat
   }
 
   // Compared with earlier runs (not for interval sessions – the average there mixes warm-up, jogs and hard parts)
-  const last = withKm[0];
-  if (p && last && !repPace) {
+  const sp = sprints(log);
+  if (sp) lines.push(sp.done >= sp.reps ? `Alla ${sp.reps} sprintar gjorda.` : sp.done ? `${sp.done} av ${sp.reps} sprintar gjorda. ${sp.done * 2 >= sp.reps ? 'Bra att sluta när farten sjunker.' : 'Samma steg kommer igen nästa gång.'}` : 'Inga sprintar i dag. Samma steg kommer igen nästa gång.');
+  const last = withKm.find((l) => !sprints(l));
+  if (p && last && !repPace && !sp) {
     const diff = Math.round(pace(last) - p);
     if (Math.abs(diff) >= 5) lines.push(`${Math.abs(diff)} s/km ${diff > 0 ? 'snabbare' : 'långsammare'} än förra rundan med distans${diff < 0 && (log.type === 'easy' || log.type === 'long') ? ' – på ett lugnt pass är det bara bra' : ''}.`);
     else lines.push('Samma tempo som förra rundan – jämnt och fint.');

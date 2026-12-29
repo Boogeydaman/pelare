@@ -2,7 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { fmtClock, fmtNum } from '../../core/format';
 import { ExerciseHow } from '../ui/ExerciseHow';
-import type { Content, LogData, PlannedSession } from '../../core/types';
+import type { Content, LogData, PlannedSession, RunSegment } from '../../core/types';
 import { MODULE_NAME } from '../ui/kit';
 import { ExerciseVisual } from '../ui/ExerciseVisual';
 import { TechniqueVideos } from '../ui/TechniqueVideos';
@@ -20,6 +20,20 @@ export function AbHow({ id }: { id: string }) {
       <TechniqueVideos exercise={id} name={a.name} />
     </div>
   );
+}
+
+/** The sprint part in short: "5 × Sprint i backe" with the time and the walking rest, not a row for each. */
+function sprintRows(segs: RunSegment[]): RunSegment[] {
+  const out: RunSegment[] = [];
+  for (const part of ['stride', 'sprint'] as const) {
+    const all = segs.filter((s) => s.part === part), work = all.filter((s) => s.effort === 'hårt'), rest = all.find((s) => s.effort === 'gå');
+    if (!work.length || !rest) continue;
+    const name = work[0].label.replace(/,? 1 av \d+$/, '');
+    out.push({ ...work[0], label: `${work.length} × ${name.toLowerCase()}`, info: `${work[0].info ?? `${work[0].seconds} s`} · ${fmtClock(rest.seconds)} gång` });
+  }
+  if (!out.length) return segs;
+  const first = segs.findIndex((s) => s.part === 'stride' || s.part === 'sprint');
+  return [...segs.slice(0, first), ...out, ...segs.slice(first).filter((s) => !s.part)];
 }
 
 /** What a planned session contains – exercises, segments or stretches. */
@@ -56,10 +70,10 @@ export function ContentList({ content }: { content: Content }) {
         <span className="num text-[15px] text-ink2">{it.sets} × {it.reps[0]}{it.reps[1] !== it.reps[0] ? `–${it.reps[1]}` : ''}{it.unit === 'sek' ? ' s' : ''}</span>,
         <ExerciseHow module="gym" id={it.id} name={it.name} compact />,
       ))}
-      {content.kind === 'run' && content.segments.map((s, i) => (
+      {content.kind === 'run' && sprintRows(content.segments).map((s, i) => (
         <li key={i} className="flex items-baseline justify-between gap-4 border-t border-rule py-3">
           <span className={`text-[17px] ${s.effort === 'hårt' ? 'font-semibold' : ''}`}>{s.label}</span>
-          <span className="num text-[15px] text-ink2">{fmtClock(s.seconds)}</span>
+          <span className="num text-[15px] text-ink2">{s.info ?? fmtClock(s.seconds)}</span>
         </li>
       ))}
       {content.kind === 'mobility' && content.holds.map((h, i) => row(i,
@@ -98,7 +112,7 @@ export function ResultList({ data }: { data?: LogData }) {
       </ul>
     );
   }
-  if (data.kind === 'run') return <p className="border-t border-rule py-3 text-[17px]">{data.distanceKm ? `${fmtNum(data.distanceKm)} km` : 'Ingen distans angiven'}</p>;
+  if (data.kind === 'run') return <p className="border-t border-rule py-3 text-[17px]">{data.distanceKm ? `${fmtNum(data.distanceKm)} km` : 'Ingen distans angiven'}{data.sprint ? ` · ${data.sprint.done} av ${data.sprint.reps} sprintar` : ''}</p>;
   if (data.kind === 'mobility') return <p className="border-t border-rule py-3 text-[17px]">{data.holdsDone} stretchar</p>;
   if (data.kind === 'circuit') return <p className="border-t border-rule py-3 text-[17px]">{data.done} av {data.total} övningar</p>;
   return <p className="border-t border-rule py-3 text-[17px]">{data.activity}</p>;

@@ -79,7 +79,7 @@ export function PlayerPage() {
         <main className="flex flex-1 flex-col pt-8">
           {asking && askH ? <HangStep logs={ctx!.logs} now={ctx!.now} onDone={hung} />
             : asking ? <AbsStep ctx={ctx!} done={active.result} running={active.abs} onProgress={setProgress} onDone={absDone} onStart={(p) => void setActive({ ...active, abs: { plan: p, startedAt: Date.now() } })} />
-            : Body ? <Body plan={plan} storageKey={`${plan.id}:${active.startedAt}`} onProgress={setProgress} onFinish={(r) => void finish(r)} /> : (
+            : Body ? <Body key={plan.id} plan={plan} storageKey={`${plan.id}:${active.startedAt}`} onProgress={setProgress} onFinish={(r) => void finish(r)} /> : (
             <div className="flex flex-1 flex-col">
               <h1 className="font-serif text-display">Vila</h1>
               <Dim className="mt-4 text-[19px] leading-snug">{plan.content.kind === 'rest' ? plan.content.text : ''}</Dim>

@@ -13,6 +13,7 @@ import { ContentList, Meta } from '../../shared/layout/content';
 import { DayFormFields, SessionPreview, saveDayForm } from '../../shared/layout/preview';
 import { Empty, Row, Section, Stat } from '../../shared/layout/page';
 import { Primary, Segmented, Sheet, color } from '../../shared/ui/kit';
+import { SprintBox } from '../../modules/run/sprintui';
 import { MonthCalendar } from '../../shared/ui/Calendar';
 
 export function ModuleHome({ m }: { m: TrainingModule }) {
@@ -98,6 +99,7 @@ export function ModuleHome({ m }: { m: TrainingModule }) {
         {waits ? (
           <p className="mt-4 text-[15px] leading-snug">Samma som på Idag. <span className="font-medium">{waits.planned.title}</span> är veckans nästa löppass men väntar till en senare dag: {waits.why}.</p>
         ) : <p className="mt-4 text-[15px] leading-snug">{next.reasons[0]?.text}</p>}
+        {m.id === 'run' && <SprintBox s={next} />}
         <div className="mt-5 flex items-center gap-4">
           <Primary kind={m.id} onClick={() => (ctx!.checkinSet ? start(next) : setGate(true))} className="flex-1"><Play size={18} fill="currentColor" /> Starta</Primary>
           <button onClick={() => setPeek(next)} className="min-h-[48px] px-2 text-[15px] font-medium">Visa passet</button>

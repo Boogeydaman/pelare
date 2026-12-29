@@ -1,3 +1,4 @@
+import { SprintBox } from '../modules/run/sprintui';
 import { Check, ChevronRight, Play, Plus, Settings2 } from 'lucide-react';
 import { AUTHOR, nextQuote } from '../core/quotes';
 import { GymNotices } from '../modules/gym/checkin';
@@ -105,7 +106,8 @@ export function Today() {
         <ul className="mt-4">
           {main.reasons.slice(0, 3).map((r, i) => <li key={i} className="border-t border-rule py-2 text-[15px] leading-snug">{r.text}</li>)}
         </ul>
-        <button onClick={() => setPeek(true)} className="flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
+        {main.module === 'run' && !active && <SprintBox s={main} />}
+        <button onClick={() => setPeek(true)} className="mt-3 flex min-h-[44px] w-full items-center gap-1 border-t border-rule text-[15px] font-medium">
           Visa hela passet <ChevronRight size={18} strokeWidth={1.75} />
         </button>
         {main.module === 'run' && swaps.length > 0 && !active && (
@@ -212,7 +214,7 @@ export function Today() {
 
       <Sheet open={peek} onClose={() => setPeek(false)} title={main.title}>
         <div className="max-h-[60vh] overflow-y-auto pb-4">
-          {main.module === 'run' && RUN_ABOUT[main.type] && <p className="mb-4 rounded-2xl bg-ink/[0.05] px-4 py-3 text-[15px] leading-snug">{RUN_ABOUT[main.type]}</p>}
+          {main.module === 'run' && RUN_ABOUT[main.type] && <p className="mb-4 rounded-2xl bg-ink/[0.05] px-4 py-3 text-[15px] leading-snug">{RUN_ABOUT[main.sprint ? 'sprint' : main.type]}</p>}
           <SessionPreview session={main} ctx={ctx} />
         </div>
       </Sheet>

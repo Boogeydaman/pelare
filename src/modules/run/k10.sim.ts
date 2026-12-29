@@ -19,10 +19,10 @@ export type RunProgram = 'start' | '5k' | '10k' | '15k' | '20k' | 'maintain';
 export const WHO: Who[] = ['Följsam', 'Långsam', 'Ojämn', 'Avbrott', 'Smärta', 'Klocklöpare'];
 export const PROGRAMS: RunProgram[] = ['start', '5k', '10k', '15k', '20k', 'maintain'];
 
-export interface RunSimSetup { program: RunProgram; gymDays: 2 | 3; who: Who; weeks?: number; seed?: number }
+export interface RunSimSetup { program: RunProgram; gymDays: 2 | 3; who: Who; weeks?: number; seed?: number; /** 5k: the sprint part off, to compare. */ sprint?: false }
 export interface RunViolation { inv: number; detail: string }
 export interface WeekRow { week: number; runMin: number; longest: number; hardShare: number | null; gym: number }
-export interface RunSimResult { violations: RunViolation[]; weeks: WeekRow[]; raceRatio: number | null; longsMissed: number; level: { start: number | null; end: number | null }; easy4w: number | null }
+export interface RunSimResult { sprints: { day: number; label: string; what: string }[]; gymSets: number; gymExercises: number; violations: RunViolation[]; weeks: WeekRow[]; raceRatio: number | null; longsMissed: number; level: { start: number | null; end: number | null }; easy4w: number | null }
 
 /** Easy pace in s/km per profile (Följsam 6:30, Långsam 7:30). */
 const PACE: Record<Who, number> = { Följsam: 390, Långsam: 450, Ojämn: 400, Avbrott: 400, Smärta: 400, Klocklöpare: 390 };
@@ -44,10 +44,10 @@ function done(s: PlannedSession, at: Date, id: string, pace: number): SessionLog
   const c = s.content;
   const data = c.kind === 'strength'
     ? { kind: 'strength' as const, exercises: c.items.map((i) => ({ id: i.id, name: i.name, sets: Array.from({ length: i.sets }, () => ({ kg: i.kg ?? 0, reps: i.reps[0] })), range: i.reps })) }
-    : c.kind === 'run' ? (() => { const st = segStats(c.segments); return { kind: 'run' as const, distanceKm: Math.round((st.runMin * 60 / pace) * 10) / 10, segmentsDone: c.segments.length, ...st }; })()
+    : c.kind === 'run' ? (() => { const st = segStats(c.segments); return { kind: 'run' as const, distanceKm: Math.round((st.runMin * 60 / pace) * 10) / 10, segmentsDone: c.segments.length, ...st, ...(s.sprint ? { sprint: { phase: s.sprint.phase, step: s.sprint.step, reps: s.sprint.planned, done: s.sprint.reps } } : {}) }; })()
       : c.kind === 'mobility' ? { kind: 'mobility' as const, holdsDone: c.holds.length }
         : c.kind === 'circuit' ? { kind: 'circuit' as const, done: c.items.length, total: c.items.length } : undefined;
-  return { id, module: s.module === 'rest' ? 'other' : s.module, type: s.type, title: s.title, startedAt: at.toISOString(), minutes: s.minutes, data, feel: 2 } as SessionLog;
+  return { id, module: s.module === 'rest' ? 'other' : s.module, type: s.type, title: s.title, startedAt: at.toISOString(), minutes: s.minutes, data, feel: 2, ...(s.sprint ? { effort: 8 } : {}) } as SessionLog; // sprints answered as hard work must still count as easy
 }
 
 const isRun = (l: SessionLog) => l.module === 'run' && runMin(l) > 0;
@@ -62,7 +62,7 @@ export function simulateRun(setup: RunSimSetup): RunSimResult {
   let profile = {
     goals: { gym: 'muscle', run: program, mobility: 'general' }, daysPerWeek: gymDays + 3, gymDays, places: ['gym'], homeEquipment: [],
     enrollments: { gym: { programId: 'rolling', startedAt: '2026-01-05T08:00:00' }, run: { programId: program, startedAt: '2026-01-05T08:00:00' }, mobility: { programId: 'whole', startedAt: '2026-01-05T08:00:00' } },
-    createdAt: '2025-06-01',
+    createdAt: '2025-06-01', ...(setup.sprint === false ? { sprint: false } : {}),
   } as unknown as Profile;
   const logs: SessionLog[] = history(program, monday, pace);
   const checkins: CheckIn[] = [];
@@ -175,7 +175,11 @@ export function simulateRun(setup: RunSimSetup): RunSimResult {
   const tail = rows.slice(-4).filter((x) => x.runMin);
   const tot = tail.reduce((a, x) => a + x.runMin, 0);
   const easy4w = tot ? 1 - tail.reduce((a, x) => a + (x.hardShare ?? 0) * x.runMin, 0) / tot : null;
-  return { violations: v, weeks: rows, raceRatio, longsMissed, level: { start: level0, end: runLevel(profile, logs, new Date(monday + weeks * 7 * DAY)) }, easy4w };
+  const own = logs.filter((l) => !l.id.startsWith('h'));
+  const strength = own.flatMap((l) => (l.module === 'gym' && !l.type.startsWith('core') && l.data?.kind === 'strength' ? [l.data.exercises] : []));
+  const sprints = own.filter((l) => l.data?.kind === 'run' && l.data.sprint).reverse()
+    .map((l) => ({ day: Math.floor((new Date(l.startedAt).getTime() - monday) / DAY), label: l.data?.kind === 'run' ? `${l.data.sprint!.phase}.${l.data.sprint!.step}` : '', what: l.title }));
+  return { sprints, gymSets: strength.reduce((a, e) => a + e.reduce((x, y) => x + y.sets.length, 0), 0), gymExercises: strength.reduce((a, e) => a + e.length, 0), violations: v, weeks: rows, raceRatio, longsMissed, level: { start: level0, end: runLevel(profile, logs, new Date(monday + weeks * 7 * DAY)) }, easy4w };
 }
 
 /** The run's report: running minutes per week, the longest run, the share of hard minutes, the race ratio and gym per week. */

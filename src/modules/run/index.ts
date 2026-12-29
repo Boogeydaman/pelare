@@ -7,6 +7,7 @@ import { DISTANCE, distanceWeek, programWeek, slotsOf, type DistanceId } from '.
 import { plannedLongs } from './race';
 import { RunLevelSetting } from './level';
 import { painState } from './pain';
+import { sprintStep } from './sprint';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
@@ -56,6 +57,7 @@ function LogForm({ onSave }: LogFormProps) {
 /** What each kind of run is and why it is in the week. */
 export const RUN_ABOUT: Record<string, string> = {
   easy: 'Lugnt pass: i ett tempo där du kan prata i hela meningar. Det är här det mesta byggs – hjärta, blodkärl, senor och skelett – med liten risk för skador. Det ska kännas för lätt.',
+  sprint: 'Sprint + lugnt: veckans lugna pass med några korta sprintar i mitten. Löptiden är densamma som förut, det är bara gångvilan som gör passet längre. Sprintarna styrs på känsla, inte på tempo, och passet räknas som lugnt.',
   long: 'Långpass: veckans längsta runda, i samma lugna tempo som ett lugnt pass. Det bygger uthålligheten som gör att du orkar hela distansen, och vänjer ben och huvud vid längre tid. Långsamt är rätt – farten tränas på andra pass.',
   intervals: 'Intervaller: korta hårda delar (till exempel 3–4 minuter) nära din 5 km-fart, med lugn jogg emellan. De höjer din maximala syreupptagning och gör farten lättare. Uppvärmning och nedjogg ingår.',
   tempo: 'Tempopass: 12–20 minuter kontrollerat ansträngt – du kan säga några ord men inte prata. Det höjer tröskeln, den fart du kan hålla länge utan att mjölksyran tar över.',
@@ -73,6 +75,7 @@ const RUN_WHY: Record<string, string> = {
 const aboutTitle = (t: string) => {
   const s = t.toLowerCase();
   if (s.startsWith('långpass')) return RUN_ABOUT.long;
+  if (s.startsWith('sprint')) return RUN_ABOUT.sprint;
   if (s.startsWith('lugnt +')) return RUN_ABOUT.strides;
   if (s.startsWith('lugnt')) return RUN_ABOUT.easy;
   if (s.startsWith('intervall')) return RUN_ABOUT.intervals;
@@ -148,7 +151,7 @@ export const run: TrainingModule = {
       return { program: p, week: p.weeks, label: 'Programmet är klart',
         thisWeek: [{ title: 'Lugnt', done: done > 0 }, { title: 'Lugnt', done: done > 1 }], milestones: [{ label: 'Klart', done: true }], after: afterProgram(ctx) };
     }
-    const titles = p.id === 'start' ? ['Gå-spring', 'Gå-spring', 'Gå-spring'] : p.id === 'maintain' ? ['Lugnt', 'Med fart'] : ['Lugnt', 'Intervaller', 'Långpass'];
+    const titles = p.id === 'start' ? ['Gå-spring', 'Gå-spring', 'Gå-spring'] : p.id === 'maintain' ? ['Lugnt', 'Med fart'] : [sprintStep(ctx.profile, ctx.logs, ctx.now) ? 'Sprint + lugnt' : 'Lugnt', 'Intervaller', 'Långpass'];
     return {
       program: p, week, label: afterProgram(ctx).finished ? 'Programmet är klart' : p.id === 'start' && st !== 'done' ? `Steg ${st + 1} av ${STAGES.length}` : `Vecka ${week} av ${p.weeks}`,
       thisWeek: titles.map((title, i) => ({ title, done: i < done, about: aboutTitle(title) })),
@@ -176,8 +179,10 @@ export const run: TrainingModule = {
       { id: 'km', label: 'Km per vecka', value: fmt1(kmW[kmW.length - 1]), unit: 'km', series: kmW },
       ...(() => {
         // Average pace per week for runs with a distance (lower is faster).
-        const secW = weeklySeries(logs.filter((l) => km(l) > 0), ctx.now, 6, (l) => l.minutes * 60);
-        const kmOnly = weeklySeries(logs.filter((l) => km(l) > 0), ctx.now, 6, km);
+        // Sprint sessions hold long walking rests, so their average says nothing about the pace.
+        const paced = logs.filter((l) => km(l) > 0 && !(l.data?.kind === 'run' && l.data.sprint));
+        const secW = weeklySeries(paced, ctx.now, 6, (l) => l.minutes * 60);
+        const kmOnly = weeklySeries(paced, ctx.now, 6, km);
         const paceW = secW.map((s, i) => (kmOnly[i] ? Math.round(s / kmOnly[i]) : 0));
         const valid = paceW.filter(Boolean);
         if (!valid.length) return [];
@@ -226,7 +231,7 @@ export const run: TrainingModule = {
     if (km(log) > 0 && km(log) > Math.max(0, ...before.map(km))) out.push({ module: 'run' as const, date: log.startedAt, title: 'Längsta distansen', detail: `${fmt1(km(log))} km` });
     const pace = (l: SessionLog) => (l.minutes * 60) / km(l);
     const long = before.filter((l) => km(l) >= 3);
-    if (km(log) >= 3 && long.length && pace(log) < Math.min(...long.map(pace))) out.push({ module: 'run' as const, date: log.startedAt, title: 'Snabbaste rundan (3 km+)', detail: `${fmtPaceS(pace(log))} min/km` });
+    if (km(log) >= 3 && !(log.data?.kind === 'run' && log.data.sprint) && long.length && pace(log) < Math.min(...long.map(pace))) out.push({ module: 'run' as const, date: log.startedAt, title: 'Snabbaste rundan (3 km+)', detail: `${fmtPaceS(pace(log))} min/km` });
     const splits = (l: SessionLog) => (l.data?.kind === 'run' ? l.data.splits ?? [] : []);
     const prevBest = Math.min(Infinity, ...before.flatMap(splits));
     if (splits(log).length && prevBest < Infinity && Math.min(...splits(log)) < prevBest) out.push({ module: 'run' as const, date: log.startedAt, title: 'Snabbaste kilometern', detail: fmtPaceS(Math.min(...splits(log))) });

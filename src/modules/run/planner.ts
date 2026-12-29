@@ -4,6 +4,7 @@ import { weekStart } from '../../core/format';
 import type { CheckIn, PlannedSession, Profile, RunSegment, SessionLog } from '../../core/types';
 import { RUN, RUN_LOAD, RUN_WALK } from './config';
 import { painState } from './pain';
+import { sprintAhead, sprintOn, stepText, withSprint } from './sprint';
 import { fiveKPace } from './pace';
 import { plannedLongs, programProgress, raceFit, raceMinutes } from './race';
 import type { ModuleCtx } from '../types';
@@ -66,7 +67,13 @@ export function longIsHard(id: DistanceId, index: number, logs: SessionLog[]): b
 }
 
 /** Krav 6: the effort of a session, 1–10 – your answer, otherwise the default for its type. */
-export const effortOf = (l: SessionLog): number => l.effort ?? (l.module === 'gym' ? RUN_LOAD.gym : RUN_LOAD.effort[l.type] ?? 3);
+export const effortOf = (l: SessionLog): number => {
+  const e = effortAnswer(l);
+  // An easy run with sprints is an easy run: a few seconds near top speed never make it a hard session, so it
+  // never takes a gym day.
+  return l.data?.kind === 'run' && l.data.sprint ? Math.min(RUN_LOAD.hardEffort - 1, e) : e;
+};
+const effortAnswer = (l: SessionLog): number => l.effort ?? (l.module === 'gym' ? RUN_LOAD.gym : RUN_LOAD.effort[l.type] ?? 3);
 
 /** Krav 6: load = effort × minutes (running minutes for runs, the whole session for gym). */
 export const sessionLoad = (l: SessionLog): number => effortOf(l) * (l.module === 'run' ? runMin(l) : l.minutes);
@@ -443,7 +450,7 @@ function nextSession(ctx: ModuleCtx): PlannedSession {
   const lv = runLevel(ctx.profile, ctx.logs, ctx.now) ?? undefined;
   const lp = (week.length >= 2 || (minW && week.length >= 1)) && !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, longCap(ctx.profile, ctx.logs), lv) : null;
   if (lp) return lp;
-  return easy(easyMinutes(ctx, g), g);
+  return goal === '5k' ? withSprint(ctx, easyMinutes(ctx, g), g) : easy(easyMinutes(ctx, g), g);
 }
 
 /** Krav 2: Underhåll – one easy run of the length you chose, and one session with some intensity that rotates. */
@@ -683,12 +690,13 @@ function aheadWeeks(ctx: ModuleCtx): AheadWeek[] {
   }
   let rot = runs(ctx.logs).filter((l) => (MAINTAIN_ROTATION as readonly string[]).includes(l.type)).length + (week.some((l) => (MAINTAIN_ROTATION as readonly string[]).includes(l.type)) ? 0 : 1);
   const ROT = { strides: 'Lugnt + stegringar', intervals: 'Intervaller 4 × 2 min', tempo: 'Tempopass' };
+  const sprints = sprintAhead(ctx.profile, ctx.logs, ctx.now, Math.max(0, weeks - now));
   for (let n = now + 1; n <= weeks; n++) {
     if (id === 'maintain') { out.push({ label: weekLabel(n - now, n, weeks), sessions: [`Lugnt ${maintainEasy(ctx, g)} min`, ROT[MAINTAIN_ROTATION[rot++ % 3]]] }); continue; }
     const next = Math.min(Math.floor(longest * RUN.spike), RUN.long5k);
     const easyMin = Math.round(Math.max(RUN.easyMin, next * RUN.easyShare));
     const work = intervalsDone < 4 ? 2 : 4;
-    out.push({ label: weekLabel(n - now, n, weeks), sessions: [`Lugnt ${easyMin} min`, `Intervaller 4 × ${work} min`, `Långpass ${next} min`],
+    out.push({ label: weekLabel(n - now, n, weeks), sessions: [((sp) => (sp ? `Sprint + lugnt ${easyMin} min (${stepText(sp)})` : `Lugnt ${easyMin} min`))(sprints[n - now - 1]), `Intervaller 4 × ${work} min`, `Långpass ${next} min`],
       note: intervalsDone === 4 ? 'Intervallerna blir 4 minuter långa – nu tränas farten på allvar.'
         : n === weeks ? 'Sista veckan: testa gärna 5 km i stället för långpasset (Löpning → Test: 5 km) och se hur mycket snabbare du har blivit.' : undefined });
     longest = next;
@@ -726,7 +734,8 @@ export function afterProgram(ctx: ModuleCtx): { finished: boolean; soon: boolean
   const steps: NextStep[] = id === 'start' ? [
     S.fast('Du springer 30 minuter utan paus. Nästa steg är fart: ett intervallpass i veckan och ett långpass som växer.'), S.d10,
   ] : id === '5k' ? [
-    S.d10, S.fast('Samma upplägg åtta veckor till, med tempozonerna från ditt nya test. Bäst om 5 km är ditt mål.'), S.keep,
+    S.d10, S.fast(sprintOn(ctx.profile) ? 'Åtta veckor till med sprintdelen: fyra veckor i backe och sedan fyra på plan mark. Tempozonerna kommer från ditt nya test.'
+      : 'Samma upplägg åtta veckor till, med tempozonerna från ditt nya test. Bäst om 5 km är ditt mål.'), S.keep,
   ] : id === '10k' ? [
     S.d15, S.fast('Vässa farten på den grund du byggt: intervaller och tempo med kortare långpass.'), S.keep,
   ] : id === '15k' ? [
@@ -786,7 +795,7 @@ export function weekSwaps(ctx: ModuleCtx, today: PlannedSession): RunSwap[] {
     if (id !== 'start' && !week.some((l) => l.type === 'intervals')) out.push(fit(intervals(intervalsDone), g));
     const lp = !week.some((l) => l.type === 'long') ? long(g, ctx.checkin.minutes, longCap(ctx.profile, ctx.logs), runLevel(ctx.profile, ctx.logs, ctx.now) ?? undefined) : null;
     if (lp) out.push(lp);
-    out.push(easy(easyMinutes(ctx, g), g));
+    out.push(id === '5k' ? withSprint(ctx, easyMinutes(ctx, g), g) : easy(easyMinutes(ctx, g), g));
   }
   // Safety: no hard run the day after a run, when tired or ill, or within 24 hours of a hard leg session.
   const DAYMS = 864e5;
