@@ -213,6 +213,12 @@ describe('Byta dagens löppass', () => {
     const hard = weekSwaps(c, easyToday(c)).find((x) => x.session.type === 'intervals');
     expect(hard?.blocked).toMatch(/dagen efter/);
   });
+  it('5 km: fyra veckor med 4 × 2 och korta rundor bakom sig ger 4 × 4, precis som planen säger', () => {
+    const past = [1, 2, 3, 4].flatMap((w) => { const d = (n: number) => new Date(new Date('2026-12-09T17:00:00').getTime() - (w * 7 - n) * 864e5).toISOString().slice(0, 19);
+      return [r(d(0), 'intervals', 29), r(d(2), 'easy', 20), r(d(-2), 'easy', 20)]; });
+    const s = next(at('2026-12-09T17:00:00', [r('2026-12-07T17:00:00', 'easy', 20), ...past]));
+    expect(s.summary).toBe('4 × 4 min hårt');
+  });
 });
 const easyToday = (c: ModuleCtx) => ({ ...next(c), type: 'easy' });
 
@@ -225,5 +231,23 @@ describe('Intervaller: texten stämmer med passet', () => {
     expect(intervals(3).reasons[0].text).toMatch(/det sista/);
     expect(intervals(4).summary).toBe('4 × 4 min hårt');
     expect([0, 3, 4].map(intervalLabel)).toEqual(['Intervaller 4 × 2 min', 'Intervaller 4 × 2 min', 'Intervaller 4 × 4 min']);
+  });
+
+  it('skadevakten kortar aldrig 4 × 4 till 4 × 2: vilan blir gång, och du fastnar inte vecka efter vecka', async () => {
+    const { fit, intervals, segStats } = await import('./planner');
+    const g = (maxMin: number) => ({ maxMin, longestMin: 0, longestEasy: 0, assumed: false });
+    for (let max = 21; max <= 45; max++) {
+      const s = fit(intervals(4), g(max));
+      const segs = s.content.kind === 'run' ? s.content.segments : [];
+      expect(s.summary, `${max} min`).toBe('4 × 4 min hårt');
+      expect(segs.filter((x) => x.effort === 'hårt').map((x) => x.seconds), `${max} min`).toEqual([240, 240, 240, 240]);
+      expect(segStats(segs).runMin, `${max} min`).toBeLessThanOrEqual(max);
+      expect(segs[0].seconds).toBeGreaterThanOrEqual(300);
+      expect(segs.some((x) => x.effort === 'vila'), `${max} min`).toBe(max >= 33);
+    }
+    // 29 running minutes (4 × 2) allow 31: this is where it used to go back to 4 × 2 every week.
+    expect(fit(intervals(4), g(31)).reasons.map((x) => x.text).join(' ')).toMatch(/Gå i vilan/);
+    // After a real break the guard still decides.
+    expect(fit(intervals(4), g(16)).type).not.toBe('intervals');
   });
 });

@@ -317,6 +317,24 @@ export function long(g: Guard, timeMin: number, cap = Infinity, level = Math.flo
 }
 
 /**
+ * 4 × 4 min within the spike guard, without touching the intervals: the rests are walked instead of jogged
+ * (walking is not running minutes), then a shorter warm-up and cool-down, last a walked cool-down. Cutting to
+ * 4 × 2 min instead locked people there: 29 running minutes allow 31 next time, and the jogged 4 × 4 needs 33.
+ * Null when even that is too much (a real break) – from 21 minutes it always fits.
+ */
+function walkRests(s: PlannedSession, g: Guard): PlannedSession | null {
+  if (s.content.kind !== 'run') return null;
+  const segs = s.content.segments.map((x) => (x.effort === 'vila' ? { ...x, label: 'Gå och vila', effort: 'gå' as const } : { ...x }));
+  const last = segs.length - 1;
+  const over = () => segStats(segs).runMin - g.maxMin;
+  for (const [i, floor] of [[last, 3], [0, 5]] as const) segs[i].seconds = Math.max(floor * 60, segs[i].seconds - Math.max(0, over()) * 60);
+  if (over() > 0) segs[last] = { ...segs[last], label: 'Gå ner i varv', effort: 'gå' };
+  if (over() > 0) return null;
+  return { ...s, minutes: total(segs), content: { kind: 'run', segments: segs },
+    reasons: [...s.reasons, { text: `Gå i vilan i dag i stället för att jogga. Då ryms hela 4 × 4 inom skadevaktens ${g.maxMin} min löpning, och intervallerna kortas inte.` }] };
+}
+
+/**
  * Krav 1: a session with more running than the spike guard allows is shortened – first the easy jog at
  * the start and end (warm-up at least 5 min, cool-down at least 3), then the main part. Walking stays.
  */
@@ -333,8 +351,12 @@ export function fit(s: PlannedSession, g: Guard): PlannedSession {
   };
   trim(0, 5); trim(segs.length - 1, 3);
   for (let i = 0; i < segs.length && over > 0.5; i++) trim(i, 5);
+  if (over > 0.5 && s.type === 'intervals' && s.summary.startsWith('4 × 4')) {
+    const walked = walkRests(s, g);
+    if (walked) return walked;
+  }
   if (over > 0.5) {
-    // Still too much running for the guard (after a break): 4 × 2 min instead of 4 × 4, then strides, then easy.
+    // Still too much running for the guard (after a long break): 4 × 2 min instead of 4 × 4, then strides, then easy.
     const why = { text: `Kortare pass i dag: högst ${g.maxMin} min löpning enligt skadevakten [19], så du bygger upp igen först.` };
     const shorter = s.type === 'intervals' && !s.summary.startsWith('4 × 2') ? intervals(0, true) : s.type !== 'strides' && s.type !== 'easy' ? strides() : null;
     const f = shorter ? fit(shorter, g) : easy(g.maxMin, g);
