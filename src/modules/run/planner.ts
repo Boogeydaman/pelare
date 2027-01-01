@@ -306,10 +306,13 @@ export function long(g: Guard, timeMin: number, cap = Infinity, level = Math.flo
   if (g.assumed) return null;
   const want = Math.min(level, cap);
   const m = Math.min(want, g.maxMin, timeMin - 5);
-  if (m < 15 || (m <= g.longestEasy && m < cap)) return null;
+  // Too short to help only when today's time (or the guard) is what cuts it. A level lowered by a break is a
+  // real long run again, just shorter – otherwise the long run stayed away for a month after every break.
+  if (m < 15 || (m <= g.longestEasy && m < want)) return null;
   const why = timeMin - 5 < Math.min(want, g.maxMin) ? `Du har ${timeMin} min i dag. Med mer tid blir långpasset ${Math.min(want, g.maxMin)} min löpning – det är så det växer.`
     : m >= cap ? `${cap} min löpning räcker gott för 5 km – längre än så behövs inte, och passet förblir lugnt.`
     : m < want ? `Skadevakten stoppar vid ${g.maxMin} min: aldrig mer än 10 % mer löpning än i ditt längsta pass senaste 30 dagarna [19].`
+    : m <= g.longestEasy ? 'Lite kortare än ditt längsta pass: nivån sänktes efter uppehållet, och härifrån växer långpasset igen.'
     : `Ungefär 10 % längre än din längsta lugna löpning (${g.longestEasy} min) – så växer det lite varje vecka utan att slita [19].`;
   return plan('long', 'Långpass', [seg('Gå igång', 3, 'gå'), seg('Långpass, lugnt', m, 'lugnt'), seg('Gå ner i varv', 2, 'gå')], `${m} min lugnt`, [
     'Veckans längsta pass bygger uthållighet – lugnt hela vägen, du ska kunna prata.', why,
@@ -619,6 +622,21 @@ function distanceSession(ctx: ModuleCtx, g: Guard, chosen?: Slot): PlannedSessio
     ...(lighter ? [{ text: 'Lättare vecka: kortare långpass så att kroppen hinner bygga upp sig inför nästa ökning.' }] : []),
     ...s.reasons,
   ] };
+}
+
+/**
+ * The week's hard run is next but may have to wait today (heavy legs, two hard days …). When the easy run is
+ * already done the long run – easy running too – is what is left to do, not a second short easy run.
+ */
+export function longInstead(ctx: ModuleCtx, n: PlannedSession): PlannedSession | null {
+  const id = runProgramId(ctx.profile);
+  if (n.effort !== 'hårt' || n.type === 'test' || id === 'walk' || id === 'start' || id === 'maintain') return null;
+  const week = running(ctx.logs).filter((l) => new Date(l.startedAt) >= weekStart(ctx.now));
+  if (week.some((l) => slotOfLog(l) === 'long') || !(week.some((l) => slotOfLog(l) === 'easy') || isMinWeek(ctx.profile, ctx.now))) return null;
+  const g = guard(ctx.profile, ctx.logs, ctx.now);
+  const d = distanceWeek(ctx);
+  if (d) return d.left.includes('long') && d.week.long !== 'test' ? distanceSession(ctx, g, 'long') : null;
+  return long(g, ctx.checkin.minutes, longCap(ctx.profile, ctx.logs), runLevel(ctx.profile, ctx.logs, ctx.now) ?? undefined);
 }
 
 // ---------------------------------------------------------------- Walking and cycling (after a hip replacement)

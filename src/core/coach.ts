@@ -200,6 +200,8 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
       // After a break, urgency is ignored: missed sessions are never crammed in.
       let score = 0.55 * need + (comeback ? 0 : 0.45 * urgency) + fit - 0.35 * fatigue - (s.penalty ?? 0) - i * 0.12;
       if (comeback && hard) score -= 0.3;
+      // The first session back is the short easy run, not the long run standing in for the intervals.
+      if (comeback && m.id === 'run' && i > 0 && s.type === 'long') score -= 0.5;
       if (doneToday) score -= 0.7;
       if (m.id === 'run' && aerobicBehind) score += 0.15;
       if (m.id === 'run' && runTight && s.type !== 'walk' && !dayDone) score += 0.45;
@@ -261,7 +263,7 @@ export function coach(ctx: ModuleCtx, modules: TrainingModule[]): TodayView {
       : planned.blocked === 'löpning dag efter dag' ? 'du sprang i går'
         : planned.blocked ?? (comeback ? 'första passet efter ett uppehåll ska vara lugnt' : planned.s.minutes > easier.s.minutes && planned.s.minutes >= checkin.minutes ? `det får inte plats på ${checkin.minutes} minuter` : 'benen är inte helt återhämtade än');
     runWaits = { planned: planned.s, why };
-    easier.s = { ...easier.s, reasons: [{ text: `${planned.s.title} är veckans nästa löppass, men väntar till en senare dag: ${why}. Därför en lugnare runda i dag.` }, ...easier.s.reasons] };
+    easier.s = { ...easier.s, reasons: [{ text: `${planned.s.title} är veckans nästa löppass, men väntar till en senare dag: ${why}. ${easier.s.type === 'long' ? 'Den lugna rundan är redan gjord, så du tar långpasset i dag i stället.' : 'Därför en lugnare runda i dag.'}` }, ...easier.s.reasons] };
   }
   const primary = withCoachReason(ok[0].s, week, daysLeft);
   const alternatives: PlannedSession[] = [];

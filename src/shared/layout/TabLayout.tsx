@@ -1,4 +1,4 @@
-import { BookOpen, CircleUser, ClipboardList, Gauge, Sun } from 'lucide-react';
+import { BookOpen, CircleUser, ClipboardList, Gauge, Sun, X } from 'lucide-react';
 import { useCtx } from '../../core/ctx';
 import { inRehab } from '../../rehab/state';
 import { setRehabTheme } from '../../core/theme';
@@ -38,10 +38,13 @@ export function TabLayout() {
         <Outlet />
       </main>
       {active && !(rehab && pathname === '/idag') && (
-        <Link to="/pass" className="fixed inset-x-0 bottom-[66px] z-40 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-full px-5 py-3 text-[15px] font-semibold shadow-lg sm:mx-auto"
+        <div className="fixed inset-x-0 bottom-[66px] z-40 mx-auto flex max-w-lg items-center rounded-full text-[15px] font-semibold shadow-lg sm:mx-auto"
           style={{ background: color(active.plan.module), color: 'rgb(var(--onpillar))', marginInline: 16 }}>
-          <span className="truncate">Pass pågår: {active.plan.title}</span><span className="shrink-0">Fortsätt ›</span>
-        </Link>
+          <Link to="/pass" className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pl-5">
+            <span className="truncate">Pass pågår: {active.plan.title}</span><span className="shrink-0">Fortsätt ›</span>
+          </Link>
+          <Link to="/pass" state={{ close: true }} aria-label="Avsluta passet" className="flex h-12 w-12 shrink-0 items-center justify-center"><X size={20} /></Link>
+        </div>
       )}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper" aria-label="Huvudmeny">
         <div className="mx-auto flex max-w-lg px-2">

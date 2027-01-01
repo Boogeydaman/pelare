@@ -4,15 +4,16 @@ import { AbsStep, absKey } from '../modules/gym/AbsStep';
 import { askAbs } from '../modules/gym/finisher';
 import { takeSaved } from '../modules/gym/Player';
 import { askHang, hangText } from '../modules/hang/hang';
+import { clearRun, runStarted } from '../modules/run/Player';
 import { PainFields } from '../modules/run/painui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useCtx } from '../core/ctx';
 import { saveSession, setActive, uid, useActive } from '../core/db';
 import { fmtClock, fmtNum } from '../core/format';
 import type { Feel, HangLog, LogData, Pain, SessionLog } from '../core/types';
 import { MODULE, MODULE_LIST } from '../modules/registry';
-import { ACCENT, Dim, ON, OnButton, useHold } from '../shared/player/parts';
+import { ACCENT, Dim, ON, OnButton } from '../shared/player/parts';
 import { inRehab } from '../rehab/state';
 import { RunSummary } from '../modules/run/summary';
 import { useTick, useWakeLock } from '../shared/ui/hooks';
@@ -25,8 +26,34 @@ export function PlayerPage() {
   const [confirm, setConfirm] = useState(false);
   const [progress, setProgress] = useState(0);
   useWakeLock();
-  // During a run the close button also needs a press-and-hold, like the other controls.
-  const close = useHold(() => setConfirm(true), active?.plan.module === 'run');
+  const loc = useLocation();
+  const key = active ? `${active.plan.id}:${active.startedAt}` : '';
+  const isRun = active?.plan.module === 'run';
+  /** Cancelled: nothing is saved, and what the players kept along the way is thrown away. */
+  const discard = async () => {
+    if (!active) return;
+    const to = active.from || '/idag';
+    await setActive(null);
+    takeSaved(key);
+    if (active.abs) takeSaved(absKey(active.abs));
+    clearRun(key);
+    nav(to, { replace: true });
+  };
+  // One tap on the cross, in every kind of session. A run that was never started has nothing to save: just close.
+  const close = () => { if (isRun && !active?.finishedAt && !runStarted(key)) void discard(); else setConfirm(true); };
+  // The cross on "Pass pågår" comes here with the same question.
+  const asked = !!(loc.state as { close?: boolean } | null)?.close;
+  useEffect(() => {
+    if (!active || !asked) return;
+    nav('/pass', { replace: true });
+    close();
+  }, [active, asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // In a pocket a stray tap can open the question during a run: it goes away by itself.
+  useEffect(() => {
+    if (!confirm || !isRun) return;
+    const t = setTimeout(() => setConfirm(false), 15000);
+    return () => clearTimeout(t);
+  }, [confirm, isRun]);
 
   const ctx = useCtx();
   const rehab = inRehab(ctx?.profile, ctx?.now);
@@ -69,7 +96,7 @@ export function PlayerPage() {
     }}>
       <div className="safe-top safe-bottom mx-auto flex w-full max-w-lg flex-1 flex-col px-6">
         <header className="flex items-center justify-between py-2">
-          <button {...close.handlers} aria-label="Avsluta passet" className="relative -m-2 flex h-12 w-12 touch-none select-none items-center justify-center rounded-full" style={close.progress ? { background: `rgb(var(--onpillar) / ${0.1 + close.progress * 0.3})` } : undefined}><X size={24} strokeWidth={1.75} /></button>
+          <button onClick={close} aria-label="Avsluta passet" className="relative -m-2 flex h-12 w-12 select-none items-center justify-center rounded-full"><X size={24} strokeWidth={1.75} /></button>
           <div className="text-[15px] font-medium">{active.abs && !active.absDone ? active.abs.plan.title : plan.title}</div>
           <Elapsed since={active.startedAt} />
         </header>
@@ -92,7 +119,7 @@ export function PlayerPage() {
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="Avsluta passet?">
         <div className="flex flex-col gap-3 pb-4 text-ink">
           <Primary onClick={() => { setConfirm(false); void finish(undefined, true); }}>Spara det jag har gjort</Primary>
-          <button onClick={async () => { await setActive(null); nav(active.from || '/idag', { replace: true }); }}
+          <button onClick={() => void discard()}
             className="h-14 rounded-full border border-rule text-[17px] font-medium">Avbryt utan att spara</button>
         </div>
       </Sheet>

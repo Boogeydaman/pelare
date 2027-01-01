@@ -219,6 +219,31 @@ describe('Byta dagens löppass', () => {
     const s = next(at('2026-12-09T17:00:00', [r('2026-12-07T17:00:00', 'easy', 20), ...past]));
     expect(s.summary).toBe('4 × 4 min hårt');
   });
+  it('lugna rundan gjord och intervallerna måste vänta: långpasset föreslås, inte en till lugn runda', async () => {
+    const { coach } = await import('../../core/coach');
+    const { MODULE, MODULE_LIST } = await import('../registry');
+    const legs = (iso: string): SessionLog => ({ id: iso, module: 'gym', type: 'x', title: 'Ben', startedAt: iso, minutes: 60,
+      data: { kind: 'strength', exercises: ['squat', 'leg_press', 'rdl'].map((id) => ({ id, name: id, sets: Array.from({ length: 4 }, () => ({ kg: 80, reps: 8 })) })) } });
+    // Monday: the easy run. Wednesday evening: heavy legs. Thursday: the intervals must wait.
+    const c = { ...at('2026-12-10T12:00:00', [legs('2026-12-09T18:00:00'), ...logs]), plannedToday: ['run'] } as ModuleCtx;
+    const t = coach(c, MODULE_LIST);
+    expect(t.runWaits?.planned.type).toBe('intervals');
+    const shown = [t.primary, ...t.alternatives].find((s) => s.module === 'run')!;
+    expect(shown.type).toBe('long');
+    expect(shown.reasons.map((x) => x.text).join(' ')).toMatch(/lugna rundan är redan gjord/);
+    // Without the easy run this week the easy one still comes first.
+    const before = coach({ ...c, logs: c.logs.filter((l) => l.startedAt !== '2026-12-07T17:00:00') }, MODULE_LIST);
+    expect([before.primary, ...before.alternatives].find((s) => s.module === 'run')?.type).toBe('easy');
+    // The week is ticked by kind of run: long run done, intervals still left.
+    const after = at('2026-12-11T17:00:00', [r('2026-12-10T12:00:00', 'long', 44), ...logs]);
+    expect(MODULE.run.program(after)!.thisWeek.map((x) => x.done)).toEqual([true, false, true]);
+  });
+  it('efter ett uppehåll kommer långpasset tillbaka, kortare än förut', () => {
+    const l = [r('2026-12-10T17:00:00', 'intervals', 29), r('2026-12-08T17:00:00', 'easy', 20), r('2026-12-06T17:00:00', 'easy', 20), r('2026-11-22T17:00:00', 'long', 35), r('2026-11-20T17:00:00', 'easy', 25)];
+    const s = next(at('2026-12-12T17:00:00', l));
+    expect(s.type).toBe('long');
+    expect(s.minutes - 5).toBeLessThan(35);
+  });
 });
 const easyToday = (c: ModuleCtx) => ({ ...next(c), type: 'easy' });
 

@@ -35,6 +35,11 @@ const sayMin = (sec: number) => (sec >= 90 ? `${Math.round(sec / 60)} minuter` :
 /** "2 minuter", "1 minut och 15 sekunder". */
 const sayRest = (sec: number) => { const m = Math.floor(sec / 60), s = sec % 60; return `${m === 1 ? '1 minut' : `${m} minuter`}${s ? ` och ${s} sekunder` : ''}`; };
 
+/** Has the run been started, or is the page only open? */
+export const runStarted = (storageKey: string) => { try { return !!JSON.parse(localStorage.getItem(`pelare.runplayer:${storageKey}`) ?? '{}').startedAt; } catch { return false; } };
+/** A cancelled run: its clock, pace statistics and distance are thrown away. */
+export const clearRun = (storageKey: string) => { try { ['runplayer', 'runstats', 'gps'].forEach((k) => localStorage.removeItem(`pelare.${k}:${storageKey}`)); } catch { /* ignore */ } };
+
 export function RunPlayer({ plan, onProgress, onFinish, storageKey }: PlayerProps) {
   const segments: RunSegment[] = useMemo(() => (plan.content.kind === 'run' ? plan.content.segments : []), [plan]);
   const ends = useMemo(() => segments.reduce<number[]>((a, s) => [...a, (a[a.length - 1] ?? 0) + s.seconds * 1000], []), [segments]);

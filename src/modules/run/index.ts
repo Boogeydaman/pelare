@@ -11,7 +11,7 @@ import { sprintStep } from './sprint';
 import type { LogFormProps, ModuleCtx, TrainingModule } from '../types';
 import { RunPlayer } from './Player';
 import { RunStats } from './stats';
-import { STAGES, runIsHard, sessionLoad, afterProgram, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
+import { STAGES, longInstead, runIsHard, sessionLoad, afterProgram, ahead, easy, easyShare, guard, km, next, runs, stage, strides, tempo, test5k } from './planner';
 import { RUN_LOAD } from './config';
 import { fmtPaceS } from './pace';
 
@@ -97,7 +97,8 @@ export const run: TrainingModule = {
     if (n.type === 'painrest') return []; // pain 6+: no running today (krav 3) – the note says why
     const g = guard(ctx.profile, ctx.logs, ctx.now);
     const short = stage(ctx.profile, ctx.logs, ctx.recentCheckins) === 'done' ? easy(20, g) : n;
-    return n.id === short.id ? [n] : [n, { ...short, id: 'run:easy20' }];
+    const lp = longInstead(ctx, n);
+    return n.id === short.id ? [n] : [n, ...(lp ? [lp] : []), { ...short, id: 'run:easy20' }];
   },
   quickStarts: (ctx) => {
     const g = guard(ctx.profile, ctx.logs, ctx.now);
@@ -151,10 +152,14 @@ export const run: TrainingModule = {
       return { program: p, week: p.weeks, label: 'Programmet är klart',
         thisWeek: [{ title: 'Lugnt', done: done > 0 }, { title: 'Lugnt', done: done > 1 }], milestones: [{ label: 'Klart', done: true }], after: afterProgram(ctx) };
     }
+    // Snabbare 5 km: ticked by kind of run – the long run may come before the intervals.
+    const wk = thisWeek(ctx, 'run');
+    const isQ = (l: SessionLog) => l.type === 'intervals', isL = (l: SessionLog) => l.type === 'long' || l.type === 'test';
+    const kinds = p.id === '5k' ? [wk.some((l) => !isQ(l) && !isL(l)), wk.some(isQ), wk.some(isL)] : null;
     const titles = p.id === 'start' ? ['Gå-spring', 'Gå-spring', 'Gå-spring'] : p.id === 'maintain' ? ['Lugnt', 'Med fart'] : [sprintStep(ctx.profile, ctx.logs, ctx.now) ? 'Sprint + lugnt' : 'Lugnt', 'Intervaller', 'Långpass'];
     return {
       program: p, week, label: afterProgram(ctx).finished ? 'Programmet är klart' : p.id === 'start' && st !== 'done' ? `Steg ${st + 1} av ${STAGES.length}` : `Vecka ${week} av ${p.weeks}`,
-      thisWeek: titles.map((title, i) => ({ title, done: i < done, about: aboutTitle(title) })),
+      thisWeek: titles.map((title, i) => ({ title, done: kinds ? kinds[i] : i < done, about: aboutTitle(title) })),
       why: RUN_WHY[p.id],
       milestones: p.id === 'start'
         ? [5, 10, 15, 20].map((n) => ({ label: `${STAGES[n - 1].run} min`, done: st === 'done' || st >= n }))
